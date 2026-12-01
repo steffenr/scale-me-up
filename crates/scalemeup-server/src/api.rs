@@ -413,7 +413,7 @@ async fn create_batch(
             .label
             .clone()
             .map(|label| format!("{} · {}", label, settings.identity()))
-            .unwrap_or_else(|| format!("Sweep {} · {}", index + 1, settings.identity()));
+            .unwrap_or_else(|| format!("Variation {} · {}", index + 1, settings.identity()));
         let job = Job::new(
             id.clone(),
             JobKind::Preview,

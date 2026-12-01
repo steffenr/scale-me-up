@@ -569,14 +569,21 @@ fn _assert_send_sync() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    static SCRATCH_COUNTER: AtomicU64 = AtomicU64::new(0);
 
     fn scratch(name: &str) -> PathBuf {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!("smu-{name}-{}-{stamp}", std::process::id()));
+        let serial = SCRATCH_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "smu-{name}-{}-{stamp}-{serial}",
+            std::process::id()
+        ));
         fs::create_dir_all(&path).unwrap();
         path
     }

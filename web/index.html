@@ -218,9 +218,12 @@
         </div>
 
         <div class="batch">
-          <div class="control-head"><span class="eyebrow">Sweep</span><span class="muted">one click, several settings</span></div>
-          <div id="batchChips" class="chips"></div>
-          <button id="batchBtn" class="btn ghost wide" type="button" disabled>Run batch</button>
+          <div class="control-head"><span class="eyebrow">Creativity variations</span><span id="batchCount" class="batch-count mono">3 selected</span></div>
+          <p class="batch-copy">Same region and scale, different creativity. Each pick becomes its own preview in Runs.</p>
+          <div id="batchChips" class="chips" role="group" aria-label="Creativity values to compare"></div>
+          <div class="chips-ends"><span>0 · faithful</span><span>8 · inventive</span></div>
+          <div id="batchMeta" class="batch-meta mono">3 previews</div>
+          <button id="batchBtn" class="btn ghost wide" type="button" disabled>Preview 3 variations</button>
         </div>
 
         <div id="engineNotice" class="notice" hidden></div>

@@ -14,8 +14,9 @@ no node editor and no cloud round-trip.
   then commit the full image.
 - **Layers** — keep a region as its own layer with independent scale, creativity, feather,
   opacity and visibility. Layers are composited into previews and final renders.
-- **Sweeps** — queue up to twelve creativity values for one region in a single click and
-  compare the resulting thumbnails.
+- **Creativity variations** — select several creativity levels for the same region and
+  queue them with one click. Only creativity changes; compare the previews in Runs and
+  keep the one that fits.
 - **Deterministic by construction** — no random seed. Identical source, crop and settings
   produce the same PNG bytes. The SHA-256 hash is shown with every result.
 - **Content-addressed cache** — engine work is keyed by runtime, source hash, crop and

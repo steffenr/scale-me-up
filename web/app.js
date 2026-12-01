@@ -49,7 +49,13 @@ const state = {
   layerSaveTimer: null,
   pendingLayerSave: null,
   layerSavePromise: Promise.resolve(),
-  raf: 0
+  raf: 0,
+  activity: null,
+  activityDisplay: 0,
+  motionLast: 0,
+  previewReveal: null,
+  motionRaf: 0,
+  reduceMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches
 };
 
 const els = {};
@@ -239,6 +245,8 @@ function cacheEls() {
   els.previewBtn = $('#previewBtn');
   els.batchBtn = $('#batchBtn');
   els.batchChips = $('#batchChips');
+  els.batchCount = $('#batchCount');
+  els.batchMeta = $('#batchMeta');
   els.engineNotice = $('#engineNotice');
   els.modelFolderBtn = $('#modelFolderBtn');
   els.modelFolderHint = $('#modelFolderHint');
@@ -411,6 +419,17 @@ function bindEvents() {
 
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
+  const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+  motionPreference.addEventListener('change', function (event) {
+    state.reduceMotion = event.matches;
+    if (event.matches) {
+      state.previewReveal = null;
+      if (state.activity) state.activityDisplay = state.activity.progress;
+    } else {
+      startMotion();
+    }
+    requestDraw();
+  });
   window.addEventListener('resize', function () {
     resizeCanvas();
     syncRailMode();
@@ -478,6 +497,8 @@ async function refreshHealth() {
 
 async function loadProject(id) {
   setBusy(true, 'Opening project…');
+  stopMotion();
+  els.queueBar.hidden = true;
   try {
     const project = await api('/projects/' + encodeURIComponent(id));
     state.project = project;
@@ -958,6 +979,156 @@ function requestDraw() {
   });
 }
 
+function easeOutCubic(value) {
+  return 1 - Math.pow(1 - clamp(value, 0, 1), 3);
+}
+
+function startMotion() {
+  if (state.reduceMotion) {
+    if (state.activity) state.activityDisplay = state.activity.progress;
+    state.previewReveal = null;
+    requestDraw();
+    return;
+  }
+  if (!state.activity && !state.previewReveal) return;
+  if (state.motionRaf) return;
+  state.motionRaf = requestAnimationFrame(stepMotion);
+}
+
+function stepMotion(now) {
+  state.motionRaf = 0;
+  const elapsed = state.motionLast ? Math.min(250, now - state.motionLast) : 16;
+  state.motionLast = now;
+  if (state.activity) {
+    const target = clamp(state.activity.progress || 0, 0, 1);
+    const difference = target - state.activityDisplay;
+    const blend = 1 - Math.exp(-elapsed / 90);
+    state.activityDisplay = Math.abs(difference) < 0.0015 ? target : state.activityDisplay + difference * blend;
+  }
+  if (state.previewReveal && now - state.previewReveal.started >= state.previewReveal.duration) {
+    state.previewReveal = null;
+  }
+  draw();
+  if (state.activity || state.previewReveal) state.motionRaf = requestAnimationFrame(stepMotion);
+}
+
+function stopMotion() {
+  if (state.motionRaf) cancelAnimationFrame(state.motionRaf);
+  state.motionRaf = 0;
+  state.activity = null;
+  state.activityDisplay = 0;
+  state.motionLast = 0;
+  state.previewReveal = null;
+  if (els.viewport) els.viewport.classList.remove('is-scaling');
+}
+
+function activityScreenRect() {
+  const activity = state.activity;
+  if (!activity || !state.sourceImage) return null;
+  const rect = activity.rect;
+  if (!rect || rect.w < 1 || rect.h < 1) return null;
+  return {
+    x: state.view.tx + rect.x * state.view.scale,
+    y: state.view.ty + rect.y * state.view.scale,
+    w: rect.w * state.view.scale,
+    h: rect.h * state.view.scale
+  };
+}
+
+function drawScalingOverlay(ctx, now) {
+  const activity = state.activity;
+  const rect = activityScreenRect();
+  if (!activity || !rect) return;
+  const progress = clamp(state.reduceMotion ? activity.progress : state.activityDisplay, 0, 1);
+  const edge = rect.y + rect.h * progress;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(rect.x, rect.y, rect.w, rect.h);
+  ctx.clip();
+
+  ctx.fillStyle = 'rgba(6,8,5,0.16)';
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+
+  const grid = 34;
+  ctx.beginPath();
+  for (let x = Math.ceil(rect.x / grid) * grid; x < rect.x + rect.w; x += grid) {
+    ctx.moveTo(Math.round(x) + 0.5, rect.y);
+    ctx.lineTo(Math.round(x) + 0.5, rect.y + rect.h);
+  }
+  for (let y = Math.ceil(rect.y / grid) * grid; y < rect.y + rect.h; y += grid) {
+    ctx.moveTo(rect.x, Math.round(y) + 0.5);
+    ctx.lineTo(rect.x + rect.w, Math.round(y) + 0.5);
+  }
+  ctx.strokeStyle = 'rgba(216,255,99,0.05)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  if (progress > 0.002) {
+    const wash = ctx.createLinearGradient(0, rect.y, 0, Math.max(rect.y + 1, edge));
+    wash.addColorStop(0, 'rgba(216,255,99,0.018)');
+    wash.addColorStop(1, 'rgba(216,255,99,0.14)');
+    ctx.fillStyle = wash;
+    ctx.fillRect(rect.x, rect.y, rect.w, Math.max(0, edge - rect.y));
+  }
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(216,255,99,0.55)';
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = 'rgba(216,255,99,0.88)';
+  ctx.fillRect(rect.x, clamp(edge, rect.y, rect.y + rect.h), rect.w, 1);
+  ctx.restore();
+
+  if (!state.reduceMotion && progress < 0.999) {
+    const phase = (now % 1800) / 1800;
+    const markerX = rect.x + 14 + phase * Math.max(0, rect.w - 28);
+    ctx.fillStyle = 'rgba(216,255,99,0.75)';
+    ctx.fillRect(markerX, clamp(edge - 3, rect.y, rect.y + rect.h), 1, 7);
+  }
+
+  const corner = Math.min(14, rect.w / 4, rect.h / 4);
+  ctx.strokeStyle = 'rgba(216,255,99,0.86)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(rect.x, rect.y + corner);
+  ctx.lineTo(rect.x, rect.y);
+  ctx.lineTo(rect.x + corner, rect.y);
+  ctx.moveTo(rect.x + rect.w - corner, rect.y);
+  ctx.lineTo(rect.x + rect.w, rect.y);
+  ctx.lineTo(rect.x + rect.w, rect.y + corner);
+  ctx.moveTo(rect.x, rect.y + rect.h - corner);
+  ctx.lineTo(rect.x, rect.y + rect.h);
+  ctx.lineTo(rect.x + corner, rect.y + rect.h);
+  ctx.moveTo(rect.x + rect.w - corner, rect.y + rect.h);
+  ctx.lineTo(rect.x + rect.w, rect.y + rect.h);
+  ctx.lineTo(rect.x + rect.w, rect.y + rect.h - corner);
+  ctx.stroke();
+  ctx.restore();
+
+  const stageVerb = activity.stage === 'loading model' ? 'LOADING MODEL'
+    : activity.stage === 'preparing' ? 'PREPARING'
+      : activity.stage === 'saving' ? 'SAVING'
+        : activity.status === 'queued' ? 'QUEUED' : 'SCALING';
+  const label = stageVerb + ' ×' + activity.scale + '  ·  ' + Math.round(activity.progress * 100) + '%';
+  ctx.font = '9px "SF Mono", Menlo, monospace';
+  const labelWidth = ctx.measureText(label).width + 18;
+  const labelHeight = 16;
+  let labelX = rect.x + 6;
+  let labelY = rect.y + rect.h - labelHeight - 6;
+  if (rect.h < 32 || rect.w < labelWidth + 14) {
+    labelX = rect.x + (rect.w - labelWidth) / 2;
+    labelY = rect.y + rect.h + 6;
+  }
+  labelX = clamp(labelX, 4, Math.max(4, state.vw - labelWidth - 4));
+  labelY = clamp(labelY, 4, Math.max(4, state.vh - labelHeight - 4));
+  ctx.fillStyle = 'rgba(12,14,11,0.88)';
+  ctx.fillRect(labelX, labelY, labelWidth, labelHeight);
+  ctx.fillStyle = 'rgba(216,255,99,0.88)';
+  ctx.fillRect(labelX, labelY, 2, labelHeight);
+  ctx.fillStyle = '#d8ff63';
+  ctx.fillText(label, labelX + 8, labelY + 11);
+}
+
 function draw() {
   if (!els.canvas) return;
   const ctx = els.canvas.getContext('2d');
@@ -968,6 +1139,7 @@ function draw() {
 
   const image = state.sourceImage;
   const view = state.view;
+  const now = performance.now();
   ctx.imageSmoothingEnabled = view.scale < 2;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(image, view.tx, view.ty, image.naturalWidth * view.scale, image.naturalHeight * view.scale);
@@ -975,13 +1147,40 @@ function draw() {
   const preview = state.preview;
   if (preview && preview.img && state.selection && sameRect(preview.rect, state.selection)) {
     const screen = selectionScreen();
+    let reveal = 1;
+    if (state.previewReveal && state.previewReveal.id === preview.result.id && !state.reduceMotion) {
+      reveal = easeOutCubic((now - state.previewReveal.started) / state.previewReveal.duration);
+    } else if (state.previewReveal && state.previewReveal.id !== preview.result.id) {
+      state.previewReveal = null;
+    }
+    if (reveal < 1) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(screen.x, screen.y + screen.h * (1 - reveal), screen.w, screen.h * reveal);
+      ctx.clip();
+    }
     ctx.drawImage(preview.img, screen.x, screen.y, screen.w, screen.h);
+    if (reveal < 1) {
+      ctx.restore();
+      const edge = screen.y + screen.h * (1 - reveal);
+      const glow = ctx.createLinearGradient(0, edge - 34, 0, edge);
+      glow.addColorStop(0, 'rgba(216,255,99,0)');
+      glow.addColorStop(1, 'rgba(216,255,99,0.2)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(screen.x, edge - 34, screen.w, 34);
+      ctx.fillStyle = 'rgba(216,255,99,0.9)';
+      ctx.fillRect(screen.x, edge, screen.w, 1);
+    }
     ctx.fillStyle = 'rgba(216,255,99,0.85)';
     ctx.fillRect(screen.x + 6, screen.y + screen.h - 18, 46, 13);
     ctx.fillStyle = '#151a08';
     ctx.font = '8px "SF Mono", Menlo, monospace';
     ctx.fillText('preview', screen.x + 10, screen.y + screen.h - 8);
+  } else if (state.previewReveal) {
+    state.previewReveal = null;
   }
+
+  drawScalingOverlay(ctx, now);
 
   if (state.selection) {
     const screen = selectionScreen();
@@ -1165,7 +1364,7 @@ function renderInspector() {
   els.previewBtn.textContent = previewing ? 'Previewing…' : (layer ? 'Preview layer' : 'Preview region');
   els.addLayerBtn2.disabled = !project || !state.selection;
   els.addLayerBtn.disabled = !project || !state.selection;
-  els.batchBtn.disabled = !project || !rect;
+  updateBatchUi();
   els.useSelectionBtn.disabled = !layer || !state.selection || sameRect(layer.rect, state.selection);
   els.clearSelectionBtn.disabled = !state.selection;
 
@@ -1560,7 +1759,10 @@ async function previewRegion() {
       include_layers: true
     }));
     state.pendingPreviewJob = job.id;
+    state.preview = null;
+    state.previewReveal = null;
     closeRails();
+    requestDraw();
     renderInspector();
     updateRenderButton();
     toast('Preview queued. Working at ' + fmtInt(rect.w * settings.scale) + ' × ' + fmtInt(rect.h * settings.scale) + '.', 'ok');
@@ -1599,7 +1801,7 @@ async function runBatch() {
   const layer = currentLayer();
   const rect = layer ? layer.rect : state.selection;
   if (!rect) {
-    toast('Draw a region first — a sweep needs a place to work.', 'error');
+    toast('Draw a region first — variations need a place to work.', 'error');
     return;
   }
   const base = Object.assign({}, currentSettings());
@@ -1619,9 +1821,13 @@ async function runBatch() {
       rect: rect,
       settings: settings,
       include_layers: true,
-      label: 'Sweep'
+      label: 'Variations'
     }));
-    toast('Queued ' + response.jobs.length + ' previews. Compare them in the filmstrip.', 'ok');
+    state.preview = null;
+    state.previewReveal = null;
+    requestDraw();
+    closeRails();
+    toast('Queued ' + response.jobs.length + ' variations. Compare them in Runs.', 'ok');
     pollJobs();
   } catch (error) {
     toast(error.message, 'error');
@@ -1675,7 +1881,7 @@ async function pollJobs() {
           }
           if (job.batch_id && !state.notifiedBatches.has(job.batch_id)) {
             state.notifiedBatches.add(job.batch_id);
-            toast('Sweep ready — compare the new runs in the filmstrip.', 'ok');
+            toast('Variations ready — compare the new runs in Runs.', 'ok');
           }
         } else if (job.status === 'error') {
           if (state.pendingPreviewJob === job.id) state.pendingPreviewJob = null;
@@ -1706,6 +1912,12 @@ function showPreview(result) {
   image.onload = function () {
     if (state.preview && state.preview.result && state.preview.result.id === result.id) {
       state.preview.img = image;
+      state.previewReveal = state.reduceMotion ? null : {
+        id: result.id,
+        started: performance.now(),
+        duration: 720
+      };
+      startMotion();
       requestDraw();
     }
   };
@@ -1715,16 +1927,41 @@ function showPreview(result) {
 function updateQueue(jobs) {
   const active = jobs.filter(function (job) { return job.status === 'queued' || job.status === 'running'; });
   if (!active.length) {
+    const wasActive = !!state.activity;
+    state.activity = null;
+    state.activityDisplay = 0;
+    if (els.viewport) els.viewport.classList.remove('is-scaling');
     els.queueBar.hidden = true;
+    if (wasActive) requestDraw();
     return;
   }
   const current = active.find(function (job) { return job.status === 'running'; }) || active[0];
-  els.queueBar.hidden = false;
   const stage = current.stage || (current.status === 'queued' ? 'queued' : 'working');
-  const prefix = current.kind === 'render' ? 'render · ' : '';
-  els.queueStage.textContent = prefix + stage;
-  els.queueProgress.style.width = (clamp(current.progress || 0, 0, 1) * 100).toFixed(1) + '%';
-  els.queueCount.textContent = active.length === 1 ? '1 job' : active.length + ' jobs';
+  const progress = clamp(current.progress || 0, 0, 1);
+  const prefix = current.kind === 'render' ? 'full render · ' : '';
+  const source = state.project ? state.project.source : null;
+  const rect = current.rect || (source ? { x: 0, y: 0, w: source.width, h: source.height } : null);
+  const previousId = state.activity && state.activity.id;
+  state.activity = {
+    id: current.id,
+    kind: current.kind,
+    status: current.status,
+    stage: stage,
+    progress: progress,
+    scale: current.settings ? current.settings.scale : 4,
+    rect: rect
+  };
+  if (previousId !== current.id) {
+    state.activityDisplay = 0;
+    state.motionLast = 0;
+  }
+  els.queueBar.hidden = false;
+  els.viewport.classList.add('is-scaling');
+  els.queueStage.textContent = prefix + (stage === 'tiles' ? 'scaling tiles' : stage);
+  els.queueProgress.style.width = (progress * 100).toFixed(1) + '%';
+  const percent = current.status === 'queued' ? 'queued' : Math.round(progress * 100) + '%';
+  els.queueCount.textContent = percent + ' · ' + (active.length === 1 ? '1 job' : active.length + ' jobs');
+  startMotion();
 }
 
 /* --------------------------------------------------------------- results */
@@ -1810,10 +2047,33 @@ function renderRecent() {
 
 /* ------------------------------------------------------------------- ui */
 
+function updateBatchUi() {
+  const count = state.batchCreativity.size;
+  const rect = targetRect();
+  const settings = currentSettings();
+  if (els.batchCount) els.batchCount.textContent = count + ' selected';
+  if (els.batchMeta) {
+    if (!state.project) {
+      els.batchMeta.textContent = 'Open an image to compare creativity levels.';
+    } else if (!rect) {
+      els.batchMeta.textContent = 'Draw a region to compare creativity levels.';
+    } else {
+      els.batchMeta.textContent = count + (count === 1 ? ' preview · ' : ' previews · ') +
+        fmtInt(rect.w * settings.scale) + ' × ' + fmtInt(rect.h * settings.scale) + ' px each';
+    }
+  }
+  if (els.batchBtn) {
+    els.batchBtn.textContent = count === 1 ? 'Preview 1 variation' : 'Preview ' + count + ' variations';
+    els.batchBtn.disabled = !state.project || !rect;
+  }
+}
+
 function buildChips() {
   let html = '';
   for (let i = 0; i <= 8; i += 1) {
-    html += '<button class="chip ' + (state.batchCreativity.has(i) ? 'active' : '') + '" data-creativity="' + i + '" type="button" title="Creativity ' + i + '">' + i + '</button>';
+    const active = state.batchCreativity.has(i);
+    const note = i === 0 ? 'most faithful' : (i === 8 ? 'most inventive' : 'balanced');
+    html += '<button class="chip ' + (active ? 'active' : '') + '" data-creativity="' + i + '" type="button" aria-pressed="' + active + '" title="Creativity ' + i + ' — ' + note + '">' + i + '</button>';
   }
   els.batchChips.innerHTML = html;
   els.batchChips.addEventListener('click', function (event) {
@@ -1822,15 +2082,19 @@ function buildChips() {
     const value = Number(chip.dataset.creativity);
     if (state.batchCreativity.has(value)) {
       if (state.batchCreativity.size === 1) {
-        toast('Keep at least one creativity value in the sweep.', 'error');
+        toast('Keep at least one variation selected.', 'error');
         return;
       }
       state.batchCreativity.delete(value);
     } else {
       state.batchCreativity.add(value);
     }
-    chip.classList.toggle('active', state.batchCreativity.has(value));
+    const active = state.batchCreativity.has(value);
+    chip.classList.toggle('active', active);
+    chip.setAttribute('aria-pressed', String(active));
+    updateBatchUi();
   });
+  updateBatchUi();
 }
 
 function setBusy(show, label) {
