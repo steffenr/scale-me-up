@@ -68,9 +68,17 @@ fn find_python() -> String {
         std::env::current_dir()
             .ok()
             .map(|d| d.join("engine/.venv/bin/python")),
+        std::env::current_dir()
+            .ok()
+            .map(|d| d.join("engine/.venv/Scripts/python.exe")),
         Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../engine/.venv/bin/python")),
+        Some(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../engine/.venv/Scripts/python.exe"),
+        ),
     ];
     for candidate in candidates.into_iter().flatten() {
+        // Keep the venv's symlink path. Resolving it would bypass pyvenv.cfg and
+        // lose the venv's site-packages (torch, diffusers).
         if candidate.is_file() {
             return candidate.to_string_lossy().into_owned();
         }
@@ -87,10 +95,12 @@ fn find_worker() -> PathBuf {
     if let Ok(cwd) = std::env::current_dir() {
         let candidate = cwd.join("engine/kandinsky_worker.py");
         if candidate.is_file() {
-            return candidate;
+            return fs::canonicalize(&candidate).unwrap_or(candidate);
         }
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../engine/kandinsky_worker.py")
+    let fallback =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../engine/kandinsky_worker.py");
+    fs::canonicalize(&fallback).unwrap_or(fallback)
 }
 
 /// Validate a user-picked model folder. The studio only reads weights from

@@ -1,0 +1,23 @@
+[package]
+name = "scalemeup-desktop"
+version = "0.1.0"
+description = "Native desktop shell for the scale me up studio"
+authors = ["scale me up"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.92"
+
+[workspace]
+
+[lib]
+name = "scalemeup_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow = "1"
+scalemeup-server = { path = "../crates/scalemeup-server" }
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"

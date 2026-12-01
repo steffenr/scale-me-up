@@ -5,8 +5,8 @@ try settings on just that region, then render the whole picture. Projects, layer
 jobs and results stay on your machine.
 
 The reconstruction engine is [Kandinsky ImageSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0),
-wrapped in a small Rust server with a plain browser UI. There is no ComfyUI graph,
-no node editor and no cloud round-trip.
+wrapped in a small Rust server with a plain web UI. It runs in your browser or as a
+native desktop window. There is no ComfyUI graph, no node editor and no cloud round-trip.
 
 ## What is in the box
 
@@ -25,10 +25,13 @@ no node editor and no cloud round-trip.
   the Python runtime or the model is not installed.
 - **Your model, your folder** — the app does not bundle the weights and never downloads
   them. You download the snapshot once and point the studio at that directory.
+- **Desktop or browser** — the same local studio runs as a Tauri window or as a localhost
+  web app. Nothing is sent to a remote service.
 
 ## Requirements
 
-- Rust 1.80+ (edition 2021)
+- Rust 1.80+ for the server; Rust 1.92+ and the Tauri 2 CLI for the desktop shell
+- macOS, Windows or Linux for the browser; the `.app` bundle is built on macOS
 - [uv](https://docs.astral.sh/uv/) and Python 3.13 for the optional model runtime
 - The model snapshot downloaded separately by you (~8 GB). The studio reads it in place;
   it does not copy or install it into this repository.
@@ -44,9 +47,11 @@ only on MPS. CUDA is used natively when present.
 
 ## Quick start
 
+### Native desktop app (recommended)
+
 ```bash
-# 1. Rust server + embedded UI
-cargo build --release
+# 1. Install the Tauri CLI once
+cargo install tauri-cli --version '^2'
 
 # 2. Optional: PyTorch, Diffusers and the official pipeline (no weights)
 ./scripts/setup-engine.sh
@@ -56,7 +61,33 @@ engine/.venv/bin/hf download kandinskylab/Kandinsky-ImageSR-2.0 \
   --revision 44f95143faaac940723baba66e82ad01e8f0cba7 \
   --local-dir ~/Models/Kandinsky-ImageSR-2.0
 
-# 4. Start the studio and open the browser
+# 4. Start the desktop app in development
+cargo tauri dev
+
+# 5. Build a double-clickable macOS app
+cargo tauri build --bundles app
+# → src-tauri/target/release/bundle/macos/scale me up.app
+```
+
+The desktop shell runs the existing axum server in-process on a free loopback port and
+opens a native window. There is no second server to start and no browser tab. On macOS the
+app keeps its projects, cache and model-folder setting in
+`~/Library/Application Support/studio.scalemeup.studio/`; the browser server keeps them in
+`./data/` unless you pass `--data`. Both can be redirected with `SMU_DATA`.
+
+The **model folder is still chosen in the app** (Settings → Model folder) and is never
+copied into the bundle. Python, PyTorch and the worker are **not bundled** in this thin
+build: it uses the same `SMU_PYTHON` / `SMU_WORKER` discovery as the browser server, which
+resolves to this checkout's `engine/.venv` and `engine/kandinsky_worker.py`. The `.app` is
+small (about 14 MB) but tied to that runtime; making it standalone would mean bundling the
+Python environment separately.
+
+### Browser server
+
+Complete steps 2–3 above once for the Python runtime and the model snapshot, then:
+
+```bash
+cargo build --release
 ./target/release/scale-me-up --open
 # or: cargo run --release -- --open
 ```
@@ -65,13 +96,15 @@ Then open **Settings → Model folder** in the studio and choose
 `~/Models/Kandinsky-ImageSR-2.0` (or wherever you downloaded it). The folder must contain
 `model_index.json`, `transformer/` and `vae/` with their `.safetensors` weights. Once saved,
 the app reads the weights in place and starts offline. The setting is stored in
-`data/studio.json`; no weights are copied into the app or the data directory.
+`studio.json` inside the data directory (`data/` for the browser server, the app-data
+directory for the desktop app); no weights are copied into the app or the data directory.
 
 If the Hugging Face transfer stalls, retry the same command with
 `HF_HUB_DISABLE_XET=1` in front of it.
 
-Use `--port` (default `7777`), `--bind` (default `127.0.0.1`) and `--data` (default
-`./data`) as needed. Open <http://127.0.0.1:7777> if `--open` is unavailable.
+For the browser server, use `--port` (default `7777`), `--bind` (default `127.0.0.1`)
+and `--data` (default `./data`) as needed. Open <http://127.0.0.1:7777> if `--open` is
+unavailable. The desktop app picks a free loopback port and does not need these flags.
 
 Without a model folder or the Python environment the app still runs and labels the engine
 **Lanczos fallback**. To force the fast fallback explicitly:
@@ -85,6 +118,7 @@ SMU_ENGINE=classical ./target/release/scale-me-up
 | Variable | Default | Meaning |
 |---|---|---|
 | `SMU_ENGINE` | `auto` | `auto`, `kandinsky` or `classical` |
+| `SMU_DATA` | platform data dir | Override the projects/cache directory (both modes) |
 | `SMU_MODEL_REVISION` | `44f95143…` | Revision label used in the cache key and setup hint |
 | `SMU_DEVICE` | `auto` | `mps`, `cuda` or `cpu` |
 | `SMU_DTYPE` | `bfloat16` | `bfloat16`, `float16` or `float32` |
@@ -92,7 +126,7 @@ SMU_ENGINE=classical ./target/release/scale-me-up
 | `SMU_WORKER` | `engine/kandinsky_worker.py` | Worker script |
 
 The model folder is a studio setting, not an environment variable. Edit it in the UI, or
-stop the server and edit `data/studio.json` (it is read at startup):
+stop the app and edit `studio.json` in its data directory (it is read at startup):
 
 ```json
 {
@@ -103,17 +137,20 @@ stop the server and edit `data/studio.json` (it is read at startup):
 ## Architecture
 
 ```
-web/ (vanilla ES modules, canvas) ── HTTP ── Rust axum server
-                                                │
-                            ┌───────────────────┴──────────────────┐
-                            │ projects · jobs · cache · layers      │
-                            │ content-addressed PNG cache           │
-                            └───────────────────┬──────────────────┘
-                                                │ JSON-lines protocol
-                                                ▼
-                                   engine/kandinsky_worker.py
-                                   official Diffusers pipeline
-                                   persistent BF16 transformer
+Tauri window ──► web/ (vanilla ES modules, canvas)
+                        │ HTTP on loopback
+                        ▼
+                 Rust axum server (in-process)
+                        │
+        ┌───────────────┴────────────────┐
+        │ projects · jobs · cache · layers│
+        │ content-addressed PNG cache     │
+        └───────────────┬────────────────┘
+                        │ JSON-lines protocol
+                        ▼
+           engine/kandinsky_worker.py
+           official Diffusers pipeline
+           persistent BF16 transformer
 ```
 
 - `crates/scalemeup-core` — geometry, masks, Lanczos resize, signed-origin compositing,
@@ -122,12 +159,15 @@ web/ (vanilla ES modules, canvas) ── HTTP ── Rust axum server
   engine manager and the embedded UI.
 - `engine/kandinsky_worker.py` — keeps the model resident and runs one official forward
   pass per request. Rust owns everything else.
-- `web/` — no build step. `rust-embed` ships the UI inside the binary; edits require a
-  rebuild (assets are served `no-cache`).
+- `web/` — no build step. `rust-embed` ships the UI inside the server binary; the Tauri
+  bundle also embeds it as a fallback. Edits require a rebuild (assets are served `no-cache`).
+- `src-tauri/` — thin native shell. Starts the server in-process, opens one window, enforces
+  a single instance and stops the server on exit. No Python or model is bundled.
 
-Projects live in `data/projects/<id>/` (`project.json`, `source.png`, results and previews).
-Cache tiles live in `data/cache/`. A project references its source by hash, so moving the
-folder does not change results. `data/studio.json` stores only the picked model folder.
+Projects live in `<data>/projects/<id>/` (`project.json`, `source.png`, results and previews).
+Cache tiles live in `<data>/cache/`. A project references its source by hash, so moving the
+folder does not change results. `studio.json` in that data directory stores only the picked
+model folder.
 
 ## Determinism and timing
 
@@ -149,6 +189,10 @@ preview while you iterate; the cache makes the final render repeatable.
 cargo test          # core geometry, settings, mask and compositing tests
 cargo check         # should be warning-free
 node --check web/app.js
+
+# Desktop shell
+cargo build --manifest-path src-tauri/Cargo.toml
+cargo tauri dev
 ```
 
 The API is intentionally small; see `crates/scalemeup-server/src/api.rs`. There are no

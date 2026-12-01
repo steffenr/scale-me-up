@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+name = "scalemeup_server"
+path = "src/lib.rs"
+
 [[bin]]
 name = "scale-me-up"
 path = "src/main.rs"

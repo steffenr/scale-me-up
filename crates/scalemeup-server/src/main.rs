@@ -1,27 +1,7 @@
-mod api;
-mod config;
-mod engine;
-mod jobs;
-mod model;
-mod render;
-mod state;
-mod store;
-mod web;
-
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use anyhow::Context;
 use clap::Parser;
-use tower_http::compression::CompressionLayer;
-use tower_http::trace::TraceLayer;
-
-use crate::config::ConfigStore;
-use crate::engine::{EngineConfig, EngineManager};
-use crate::jobs::{JobQueue, JobRegistry};
-use crate::render::Renderer;
-use crate::state::AppState;
-use crate::store::Store;
+use scalemeup_server::{LocalServer, ServeOptions};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -31,7 +11,7 @@ use crate::store::Store;
     long_about = None
 )]
 struct Cli {
-    /// Port for the local studio.
+    /// Port for the local studio. 0 asks the system for a free port.
     #[arg(short, long, default_value_t = 7777, env = "SMU_PORT")]
     port: u16,
     /// Interface to bind. Keep the default unless you deliberately want LAN access.
@@ -57,38 +37,14 @@ async fn main() -> anyhow::Result<()> {
 
     let cli = Cli::parse();
     let data = cli.data.unwrap_or_else(|| PathBuf::from("data"));
-    let store = Arc::new(Store::new(data.clone()).context("could not open the data directory")?);
-    let studio_config = Arc::new(ConfigStore::load(&data));
-    let mut engine_cfg = EngineConfig::from_env();
-    engine_cfg.model = studio_config.model_dir();
-    let engines = EngineManager::new(engine_cfg, Arc::clone(&store));
-    engines.probe_async();
-
-    let jobs = JobRegistry::new();
-    let renderer = Renderer::new(Arc::clone(&store), Arc::clone(&engines), Arc::clone(&jobs));
-    let queue = JobQueue::start(renderer);
-    let state = AppState::new(
-        Arc::clone(&store),
-        Arc::clone(&engines),
-        jobs,
-        queue,
-        studio_config,
-    );
-
-    let app = axum::Router::new()
-        .nest("/api", api::router())
-        .fallback(web::handler)
-        .layer(CompressionLayer::new())
-        .layer(TraceLayer::new_for_http())
-        .with_state(state);
-
-    let address = format!("{}:{}", cli.bind, cli.port);
-    let listener = tokio::net::TcpListener::bind(&address)
-        .await
-        .with_context(|| format!("could not bind {address}"))?;
-    let local = listener.local_addr()?;
-    let url = format!("http://{local}");
-    let status = engines.status();
+    let mut server = LocalServer::start(ServeOptions {
+        bind: cli.bind,
+        port: cli.port,
+        data: data.clone(),
+    })
+    .await?;
+    let url = server.url().to_string();
+    let status = server.engine_status();
 
     println!();
     println!("  scale-me-up {}", env!("CARGO_PKG_VERSION"));
@@ -108,13 +64,17 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {
             println!("\n  stopping.");
-        })
-        .await
-        .context("server error")?;
+            server.stop();
+        }
+        result = server.wait() => {
+            result?;
+            return Ok(());
+        }
+    }
+    let _ = server.wait().await;
     Ok(())
 }
 
