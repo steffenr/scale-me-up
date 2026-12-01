@@ -7,7 +7,7 @@ use scalemeup_server::{LocalServer, ServeOptions};
 #[command(
     name = "scale-me-up",
     version,
-    about = "Local Kandinsky ImageSR studio: regions, layers, batches, browser.",
+    about = "Local Kandinsky ImageSR studio: regions, batches, browser.",
     long_about = None
 )]
 struct Cli {

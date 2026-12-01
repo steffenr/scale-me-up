@@ -1,6 +1,7 @@
 mod api;
 mod config;
 mod engine;
+mod export;
 mod jobs;
 mod model;
 mod render;
@@ -67,7 +68,12 @@ impl LocalServer {
         engines.probe_async();
 
         let jobs = JobRegistry::new();
-        let renderer = Renderer::new(Arc::clone(&store), Arc::clone(&engines), Arc::clone(&jobs));
+        let renderer = Renderer::new(
+            Arc::clone(&store),
+            Arc::clone(&engines),
+            Arc::clone(&jobs),
+            Arc::clone(&studio_config),
+        );
         let queue = JobQueue::start(renderer);
         let state = AppState::new(
             Arc::clone(&store),

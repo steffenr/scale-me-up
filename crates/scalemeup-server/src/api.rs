@@ -5,18 +5,16 @@ use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use scalemeup_core::Rect;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_util::io::ReaderStream;
 
+use crate::config::ExportSettings;
 use crate::engine::validate_model_dir;
-use crate::model::{
-    now_ms, BatchRequest, BatchResponse, CreateJobRequest, CreateLayerRequest, Job, JobKind, Layer,
-    MoveLayerRequest, Project, UpdateLayerRequest,
-};
+use crate::model::{BatchRequest, BatchResponse, CreateJobRequest, Job, JobKind, Project};
 use crate::state::SharedState;
 use crate::store;
 
@@ -28,13 +26,8 @@ pub fn router() -> Router<SharedState> {
         .route("/projects/{id}", get(get_project).delete(delete_project))
         .route("/projects/{id}/source", get(source_image))
         .route("/projects/{id}/thumb", get(project_thumb))
-        .route("/projects/{id}/layers", post(create_layer))
-        .route(
-            "/projects/{id}/layers/{layer_id}",
-            patch(update_layer).delete(delete_layer),
-        )
-        .route("/projects/{id}/layers/{layer_id}/move", post(move_layer))
         .route("/projects/{id}/jobs", get(list_jobs).post(create_job))
+        .route("/projects/{id}/jobs/{job_id}/cancel", post(cancel_job))
         .route("/jobs/{job_id}", get(get_job))
         .route("/projects/{id}/batches", post(create_batch))
         .route(
@@ -111,6 +104,8 @@ async fn health(State(state): State<SharedState>) -> ApiResult<Json<Value>> {
 struct UpdateSettingsRequest {
     #[serde(default)]
     model_dir: Option<String>,
+    #[serde(default)]
+    export: Option<ExportSettings>,
 }
 
 fn model_download_command(revision: &str) -> String {
@@ -136,6 +131,7 @@ fn settings_payload(state: &SharedState) -> Value {
         "download_command": model_download_command(&state.engines.revision()),
         "model_card": "https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0",
         "engine": state.engines.status(),
+        "export": state.config.export(),
     })
 }
 
@@ -147,28 +143,39 @@ async fn update_settings(
     State(state): State<SharedState>,
     Json(request): Json<UpdateSettingsRequest>,
 ) -> ApiResult<Json<Value>> {
-    if state.jobs.active_count() > 0 {
-        return Err(ApiError::conflict(
-            "wait for the active preview or render to finish before changing the model folder",
-        ));
-    }
-    let raw = request.model_dir.unwrap_or_default();
-    let normalized = if raw.trim().is_empty() {
-        None
-    } else {
-        Some(
-            validate_model_dir(&raw)
-                .map_err(ApiError::bad)?
-                .to_string_lossy()
-                .into_owned(),
-        )
+    let model_dir = match request.model_dir {
+        Some(raw) => {
+            if state.jobs.active_count() > 0 {
+                return Err(ApiError::conflict(
+                    "wait for the active preview or render to finish before changing the model folder",
+                ));
+            }
+            if raw.trim().is_empty() {
+                Some(None)
+            } else {
+                Some(Some(
+                    validate_model_dir(&raw)
+                        .map_err(ApiError::bad)?
+                        .to_string_lossy()
+                        .into_owned(),
+                ))
+            }
+        }
+        None => None,
     };
+    let export = request
+        .export
+        .map(ExportSettings::normalized)
+        .transpose()
+        .map_err(|error| ApiError::bad(error.to_string()))?;
     state
         .config
-        .save_model_dir(normalized.clone())
+        .update(model_dir.clone(), export)
         .map_err(ApiError::internal)?;
-    state.engines.set_model_dir(normalized);
-    state.engines.probe_async();
+    if let Some(model_dir) = model_dir {
+        state.engines.set_model_dir(model_dir);
+        state.engines.probe_async();
+    }
     Ok(Json(settings_payload(&state)))
 }
 
@@ -375,7 +382,6 @@ async fn create_job(
         label,
         request.settings,
         rect,
-        request.include_layers,
         request.batch_id,
     );
     let id = job.id.clone();
@@ -420,7 +426,6 @@ async fn create_batch(
             label,
             settings,
             rect,
-            request.include_layers,
             Some(batch_id.clone()),
         );
         let job_id = job.id.clone();
@@ -445,6 +450,18 @@ async fn list_jobs(
     Ok(Json(state.jobs.list(&id, limit)))
 }
 
+async fn cancel_job(
+    State(state): State<SharedState>,
+    Path((id, job_id)): Path<(String, String)>,
+) -> ApiResult<Json<Job>> {
+    state.store.load_project(&id)?;
+    let job = state
+        .jobs
+        .cancel_queued(&id, &job_id)
+        .map_err(ApiError::conflict)?;
+    Ok(Json(job))
+}
+
 async fn get_job(
     State(state): State<SharedState>,
     Path(job_id): Path<String>,
@@ -455,144 +472,4 @@ async fn get_job(
         .ok_or_else(|| ApiError::not_found("job not found"))?;
     let snapshot = job.lock().clone();
     Ok(Json(snapshot))
-}
-
-async fn create_layer(
-    State(state): State<SharedState>,
-    Path(id): Path<String>,
-    Json(request): Json<CreateLayerRequest>,
-) -> ApiResult<Json<Project>> {
-    let project = state.store.load_project(&id)?;
-    request
-        .settings
-        .validate()
-        .map_err(|e| ApiError::bad(e.to_string()))?;
-    let rect = clamp_rect(&project, request.rect)?;
-    if rect.w < 8 || rect.h < 8 {
-        return Err(ApiError::bad("a layer must be at least 8 × 8 px"));
-    }
-    store::validate_output(rect, request.settings.scale)
-        .map_err(|e| ApiError::bad(e.to_string()))?;
-    let layer = Layer {
-        id: uuid::Uuid::new_v4().simple().to_string(),
-        name: request
-            .name
-            .map(|name| name.trim().chars().take(80).collect())
-            .filter(|name: &String| !name.is_empty())
-            .unwrap_or_else(|| format!("Region {}", project.layers.len() + 1)),
-        rect,
-        settings: request.settings,
-        enabled: true,
-        opacity: request.opacity.clamp(0.0, 1.0),
-        feather: request.feather.min(256),
-        created_at: now_ms(),
-    };
-    let updated = state.store.update_project(&id, |project| {
-        project.layers.push(layer);
-        Ok(())
-    })?;
-    Ok(Json(updated))
-}
-
-async fn update_layer(
-    State(state): State<SharedState>,
-    Path((id, layer_id)): Path<(String, String)>,
-    Json(request): Json<UpdateLayerRequest>,
-) -> ApiResult<Json<Project>> {
-    let project = state.store.load_project(&id)?;
-    if !project.layers.iter().any(|layer| layer.id == layer_id) {
-        return Err(ApiError::not_found("layer not found"));
-    }
-    if let Some(settings) = &request.settings {
-        settings
-            .validate()
-            .map_err(|e| ApiError::bad(e.to_string()))?;
-    }
-    let rect = match request.rect {
-        Some(rect) => {
-            let clamped = clamp_rect(&project, rect)?;
-            if clamped.w < 8 || clamped.h < 8 {
-                return Err(ApiError::bad("a layer must be at least 8 × 8 px"));
-            }
-            Some(clamped)
-        }
-        None => None,
-    };
-    let updated = state.store.update_project(&id, |project| {
-        let layer = project
-            .layers
-            .iter_mut()
-            .find(|layer| layer.id == layer_id)
-            .ok_or_else(|| anyhow::anyhow!("layer not found"))?;
-        if let Some(name) = request.name {
-            let name = name.trim().chars().take(80).collect::<String>();
-            if !name.is_empty() {
-                layer.name = name;
-            }
-        }
-        if let Some(rect) = rect {
-            layer.rect = rect;
-        }
-        if let Some(settings) = request.settings {
-            layer.settings = settings;
-        }
-        if let Some(enabled) = request.enabled {
-            layer.enabled = enabled;
-        }
-        if let Some(opacity) = request.opacity {
-            layer.opacity = opacity.clamp(0.0, 1.0);
-        }
-        if let Some(feather) = request.feather {
-            layer.feather = feather.min(256);
-        }
-        Ok(())
-    })?;
-    Ok(Json(updated))
-}
-
-async fn delete_layer(
-    State(state): State<SharedState>,
-    Path((id, layer_id)): Path<(String, String)>,
-) -> ApiResult<Json<Project>> {
-    let project = state.store.load_project(&id)?;
-    if !project.layers.iter().any(|layer| layer.id == layer_id) {
-        return Err(ApiError::not_found("layer not found"));
-    }
-    let updated = state.store.update_project(&id, |project| {
-        project.layers.retain(|layer| layer.id != layer_id);
-        Ok(())
-    })?;
-    Ok(Json(updated))
-}
-
-async fn move_layer(
-    State(state): State<SharedState>,
-    Path((id, layer_id)): Path<(String, String)>,
-    Json(request): Json<MoveLayerRequest>,
-) -> ApiResult<Json<Project>> {
-    let project = state.store.load_project(&id)?;
-    if !project.layers.iter().any(|layer| layer.id == layer_id) {
-        return Err(ApiError::not_found("layer not found"));
-    }
-    if request.direction != "up" && request.direction != "down" {
-        return Err(ApiError::bad("direction must be up or down"));
-    }
-    let updated = state.store.update_project(&id, |project| {
-        let index = project
-            .layers
-            .iter()
-            .position(|layer| layer.id == layer_id)
-            .ok_or_else(|| anyhow::anyhow!("layer not found"))?;
-        let other = match request.direction.as_str() {
-            "up" if index + 1 < project.layers.len() => Some(index + 1),
-            "down" if index > 0 => Some(index - 1),
-            "up" | "down" => None,
-            _ => None,
-        };
-        if let Some(other) = other {
-            project.layers.swap(index, other);
-        }
-        Ok(())
-    })?;
-    Ok(Json(updated))
 }

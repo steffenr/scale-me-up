@@ -5,7 +5,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use scalemeup_core::Rect;
 
-use crate::model::{Job, JobKind, JobStatus};
+use crate::model::{now_ms, Job, JobKind, JobStatus};
 use crate::render::Renderer;
 
 pub struct JobRegistry {
@@ -30,8 +30,11 @@ impl JobRegistry {
                 .iter()
                 .filter_map(|(id, job)| {
                     let job = job.lock();
-                    matches!(job.status, JobStatus::Done | JobStatus::Error)
-                        .then(|| (job.created_at, id.clone()))
+                    matches!(
+                        job.status,
+                        JobStatus::Done | JobStatus::Error | JobStatus::Cancelled
+                    )
+                    .then(|| (job.created_at, id.clone()))
                 })
                 .collect();
             finished.sort_by_key(|(created, _)| *created);
@@ -59,6 +62,31 @@ impl JobRegistry {
         out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
         out.truncate(limit);
         out
+    }
+
+    /// Skip a job that has not started yet. Running work is not interrupted: the
+    /// queue is single-threaded and the current render must finish or fail first.
+    pub fn cancel_queued(&self, project_id: &str, job_id: &str) -> Result<Job, String> {
+        let Some(entry) = self.get(job_id) else {
+            return Err("job not found".into());
+        };
+        let mut job = entry.lock();
+        if job.project_id != project_id {
+            return Err("job not found in this project".into());
+        }
+        match job.status {
+            JobStatus::Queued => {
+                job.status = JobStatus::Cancelled;
+                job.stage = "skipped".into();
+                job.progress = 0.0;
+                job.finished_at = Some(now_ms());
+                Ok(job.clone())
+            }
+            JobStatus::Running => {
+                Err("this image is already rendering and cannot be skipped".into())
+            }
+            _ => Err("this job has already finished".into()),
+        }
     }
 
     pub fn active_count(&self) -> usize {
@@ -95,13 +123,51 @@ impl JobQueue {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Job, JobKind};
+    use scalemeup_core::Settings;
+
+    fn job(project: &str) -> Job {
+        Job::new(
+            project.into(),
+            JobKind::Render,
+            "Full render".into(),
+            Settings::default(),
+            None,
+            None,
+        )
+    }
+
+    #[test]
+    fn queued_job_can_be_skipped() {
+        let registry = JobRegistry::new();
+        let job = job("project");
+        let id = job.id.clone();
+        registry.insert(job);
+        let cancelled = registry.cancel_queued("project", &id).expect("cancel");
+        assert_eq!(cancelled.status, JobStatus::Cancelled);
+        assert_eq!(registry.active_count(), 0);
+    }
+
+    #[test]
+    fn other_project_cannot_skip_a_job() {
+        let registry = JobRegistry::new();
+        let job = job("project");
+        let id = job.id.clone();
+        registry.insert(job);
+        assert!(registry.cancel_queued("other", &id).is_err());
+        assert_eq!(registry.active_count(), 1);
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct RenderSpec {
     pub project_id: String,
     pub kind: JobKind,
     pub settings: scalemeup_core::Settings,
     pub rect: Option<Rect>,
-    pub include_layers: bool,
     pub label: Option<String>,
     pub batch_id: Option<String>,
 }

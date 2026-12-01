@@ -24,8 +24,11 @@
       <span id="projectDims" class="muted"></span>
     </div>
     <div class="top-actions">
-      <button id="mobileLayersBtn" class="mobile-tab" type="button" aria-expanded="false" aria-controls="layersRail">Layers</button>
       <button id="mobileSetupBtn" class="mobile-tab" type="button" aria-expanded="false" aria-controls="setupRail">Settings</button>
+      <button id="settingsBtn" class="icon-btn settings-btn" type="button" aria-label="Settings" aria-haspopup="dialog" title="Settings">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.5"/></svg>
+      </button>
+      <button id="helpBtn" class="icon-btn help-btn" type="button" aria-label="Help" aria-haspopup="dialog" title="Help (?)">?</button>
       <button id="enginePill" class="engine-pill" type="button" title="Engine status">
         <span class="engine-dot"></span>
         <span id="engineLabel">checking engine</span>
@@ -39,25 +42,6 @@
   </header>
 
   <main class="shell">
-    <aside class="panel left" id="layersRail">
-      <div class="panel-head">
-        <span class="eyebrow">Layers</span>
-        <button id="addLayerBtn" class="icon-btn" type="button" title="Add current region as a layer" disabled>
-          <svg viewBox="0 0 16 16" fill="none"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.3"/></svg>
-        </button>
-      </div>
-      <div id="layerList" class="layer-list scroll"></div>
-      <div class="left-foot">
-        <div class="foot-row">
-          <span class="eyebrow">Runs</span>
-          <span id="runCount" class="mono">0</span>
-        </div>
-        <div class="det">
-          <span class="det-dot"></span>
-          <span>no seed · same settings, same pixels</span>
-        </div>
-      </div>
-    </aside>
 
     <section class="stage">
       <div id="viewport" class="viewport">
@@ -78,7 +62,7 @@
           <div class="empty-inner">
             <div class="empty-kicker">Kandinsky ImageSR 2.0 · local</div>
             <h1>Bring an image.<br /><em>Keep the detail.</em></h1>
-            <p>Drop a PNG, JPEG or WebP here. Draw a region, try settings on it, then render the patchwork.</p>
+            <p>Drop a PNG, JPEG or WebP here. Draw a region, test settings on it, then render the full image.</p>
             <div class="empty-actions">
               <button id="emptyPick" class="btn primary" type="button">Choose an image</button>
               <span class="muted mono">or drop it anywhere</span>
@@ -119,8 +103,14 @@
 
       <div class="filmstrip">
         <div class="strip-head">
-          <span class="eyebrow">Runs</span>
-          <span class="strip-hint">previews &amp; renders · click to compare</span>
+          <span class="eyebrow label-info">Runs
+            <span id="runCount" class="mono run-count">0</span>
+            <button class="hint-btn" type="button" aria-label="About runs" data-hint="Every preview and full render is kept with its settings and SHA-256 hash. Click a card in the filmstrip to compare; a cache hit is the same pixels, not an approximation.">i</button>
+          </span>
+          <div class="strip-actions">
+            <span class="strip-hint">previews &amp; renders · click to compare</span>
+            <button id="queueBtn" class="mini-btn" type="button" aria-haspopup="dialog" title="Open the render queue">Queue</button>
+          </div>
         </div>
         <div id="filmstrip" class="strip-track scroll"></div>
       </div>
@@ -131,25 +121,26 @@
         <div class="inspector-head">
           <div>
             <div class="eyebrow" id="inspectorEyebrow">Settings</div>
-            <h2 id="inspectorTitle">Base image</h2>
+            <h2 id="inspectorTitle">Full image</h2>
           </div>
           <span id="inspectorBadge" class="badge">—</span>
         </div>
 
         <div id="regionCard" class="region-card">
           <div class="region-line">
-            <span class="region-label">Region</span>
+            <span class="region-label label-info">Region
+              <button class="hint-btn" type="button" aria-label="About the region" data-hint="A rectangle in source pixels used to test one area. Preview renders only this crop; Render always produces the full image. Clear it to work without a region.">i</button>
+            </span>
             <span id="regionInfo" class="mono">none</span>
           </div>
           <div class="region-sub" id="regionOutput">Draw a region to preview locally.</div>
           <div class="region-actions">
-            <button id="useSelectionBtn" class="mini-btn" type="button" disabled>Use selection</button>
             <button id="clearSelectionBtn" class="mini-btn" type="button" disabled>Clear</button>
           </div>
         </div>
 
         <div class="control">
-          <div class="control-head"><label>Scale</label><span class="muted mono" id="scaleHint"></span></div>
+          <div class="control-head"><span class="label-info"><label>Scale</label><button class="hint-btn" type="button" aria-label="About scale" data-hint="Multiplies the selected region. ×1 keeps the source size; ×2 and ×4 ask Kandinsky to reconstruct new detail. The value on the right is the resulting pixel size.">i</button></span><span class="muted mono" id="scaleHint"></span></div>
           <div id="scaleControl" class="segmented" role="group" aria-label="Scale">
             <button type="button" data-scale="1">×1 <span>native</span></button>
             <button type="button" data-scale="2">×2 <span>2 048</span></button>
@@ -159,38 +150,18 @@
 
         <div class="control">
           <div class="control-head">
-            <label for="creativity">Creativity</label>
+            <span class="label-info"><label for="creativity">Creativity</label><button class="hint-btn" type="button" aria-label="About creativity" data-hint="How much detail the model invents. 0 stays close to the source; 8 adds the most texture. The value is calibrated and deterministic: same input, same result, no seed.">i</button></span>
             <output id="creativityValue" class="mono">4</output>
           </div>
           <input id="creativity" type="range" min="0" max="8" step="1" value="4" />
           <div class="scale-marks"><span>faithful</span><span>balanced</span><span>creative</span></div>
         </div>
 
-        <div id="layerControls" class="layer-controls" hidden>
-          <div class="control">
-            <div class="control-head"><label for="layerName">Layer</label><span id="layerHint" class="muted mono"></span></div>
-            <input id="layerName" class="text-input" type="text" maxlength="80" spellcheck="false" />
-          </div>
-          <div class="control two-up">
-            <div>
-              <div class="control-head"><label for="feather">Feather</label><output id="featherValue" class="mono">24</output></div>
-              <input id="feather" type="range" min="0" max="128" step="1" value="24" />
-            </div>
-            <div>
-              <div class="control-head"><label for="opacity">Opacity</label><output id="opacityValue" class="mono">100%</output></div>
-              <input id="opacity" type="range" min="0" max="100" step="1" value="100" />
-            </div>
-          </div>
-          <div class="layer-actions">
-            <button id="layerVisibleBtn" class="mini-btn" type="button">Hide</button>
-            <button id="layerDeleteBtn" class="mini-btn danger" type="button">Delete layer</button>
-          </div>
-        </div>
 
         <details class="advanced">
           <summary>Advanced</summary>
           <div class="control">
-            <div class="control-head"><label for="engineSelect">Engine</label><span class="muted mono" id="engineHint"></span></div>
+            <div class="control-head"><span class="label-info"><label for="engineSelect">Engine</label><button class="hint-btn" type="button" aria-label="About the engine" data-hint="Auto uses Kandinsky when the model folder and Python runtime are available, otherwise Lanczos. Classical forces the fast fallback; Kandinsky never silently falls back.">i</button></span><span class="muted mono" id="engineHint"></span></div>
             <select id="engineSelect" class="select">
               <option value="auto">Auto — Kandinsky, else Lanczos</option>
               <option value="kandinsky">Kandinsky ImageSR 2.0</option>
@@ -200,7 +171,7 @@
             <div id="modelFolderHint" class="model-folder-hint mono">not selected</div>
           </div>
           <div class="control">
-            <div class="control-head"><label for="overlapSelect">Tile overlap</label><span class="muted mono">1024 px tiles</span></div>
+            <div class="control-head"><span class="label-info"><label for="overlapSelect">Tile overlap</label><button class="hint-btn" type="button" aria-label="About tile overlap" data-hint="Kandinsky reconstructs 1024 px tiles. Overlap gives the seam blender more shared pixels; higher values cost more compute time.">i</button></span><span class="muted mono">1024 px tiles</span></div>
             <select id="overlapSelect" class="select">
               <option value="0">0%</option>
               <option value="0.125">12.5%</option>
@@ -214,11 +185,12 @@
 
         <div class="inspector-actions">
           <button id="previewBtn" class="btn wide" type="button" disabled>Preview region</button>
-          <button id="addLayerBtn2" class="btn ghost wide" type="button" disabled>Add as layer</button>
         </div>
 
         <div class="batch">
-          <div class="control-head"><span class="eyebrow">Creativity variations</span><span id="batchCount" class="batch-count mono">3 selected</span></div>
+          <div class="control-head"><span class="eyebrow label-info">Creativity variations
+            <button class="hint-btn" type="button" aria-label="About creativity variations" data-hint="Queues one independent preview for each selected creativity value. Only creativity changes; compare the results in Runs and keep the one that fits.">i</button>
+          </span><span id="batchCount" class="batch-count mono">3 selected</span></div>
           <p class="batch-copy">Same region and scale, different creativity. Each pick becomes its own preview in Runs.</p>
           <div id="batchChips" class="chips" role="group" aria-label="Creativity values to compare"></div>
           <div class="chips-ends"><span>0 · faithful</span><span>8 · inventive</span></div>
@@ -247,17 +219,33 @@
         <div class="eyebrow" id="dialogKicker">Result</div>
         <h2 id="dialogTitle">Render</h2>
       </div>
-      <button id="dialogClose" class="icon-btn" type="button" title="Close">
+      <div class="dialog-tools">
+        <button class="hint-btn" type="button" aria-label="About the comparison" data-hint="Drag anywhere on the image to move the divider. Use the slider below or the zoom controls to inspect detail; Download saves the full-resolution PNG.">i</button>
+        <button id="dialogClose" class="icon-btn" type="button" aria-label="Close result" title="Close">
         <svg viewBox="0 0 16 16" fill="none"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.3"/></svg>
-      </button>
+        </button>
+      </div>
     </div>
-    <div class="compare" id="compare">
-      <img id="beforeImg" class="compare-img before" alt="Before" />
-      <img id="afterImg" class="compare-img after" alt="After" />
-      <div class="compare-divider" id="compareDivider"></div>
-      <span class="compare-tag before-tag">source</span>
-      <span class="compare-tag after-tag">reconstructed</span>
+    <div class="compare-viewport scroll" id="compareViewport">
+      <div class="compare" id="compare">
+        <img id="beforeImg" class="compare-img before" alt="Before" />
+        <img id="afterImg" class="compare-img after" alt="After" />
+        <div class="compare-divider" id="compareDivider"></div>
+        <span class="compare-tag before-tag">source</span>
+        <span class="compare-tag after-tag">reconstructed</span>
+      </div>
+    </div>
+    <div class="compare-bar">
+      <span class="compare-bar-label">Compare</span>
       <input id="compareRange" class="compare-range" type="range" min="0" max="100" value="50" aria-label="Compare before and after" />
+      <span id="compareValue" class="compare-bar-value mono">50%</span>
+      <span class="compare-bar-sep"></span>
+      <div class="zoom-control" role="group" aria-label="Zoom">
+        <button id="compareZoomOut" class="zoom-btn" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+        <span id="compareZoomValue" class="zoom-value mono">100%</span>
+        <button id="compareZoomIn" class="zoom-btn" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+        <button id="compareZoomReset" class="mini-btn" type="button">Reset</button>
+      </div>
     </div>
     <div class="dialog-meta">
       <div id="dialogMeta" class="mono"></div>
@@ -267,42 +255,179 @@
     </div>
   </dialog>
 
-  <dialog id="studioDialog" class="result-dialog studio-dialog">
+  <dialog id="queueDialog" class="result-dialog queue-dialog">
     <div class="dialog-head">
       <div>
-        <div class="eyebrow">Studio settings</div>
-        <h2>Model folder</h2>
+        <div class="eyebrow">Render queue</div>
+        <h2>Queue</h2>
       </div>
-      <button id="studioClose" class="icon-btn" type="button" title="Close">
+      <button id="queueClose" class="icon-btn" type="button" aria-label="Close queue" title="Close">
         <svg viewBox="0 0 16 16" fill="none"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.3"/></svg>
       </button>
     </div>
-    <div class="settings-body">
-      <p class="settings-lead">Kandinsky’s weights are not bundled with this app and are never downloaded by it. Download the snapshot yourself, then point the studio at that folder.</p>
-      <div class="settings-field">
-        <label for="modelPathInput">Folder containing <code>model_index.json</code></label>
-        <input id="modelPathInput" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="~/Models/Kandinsky-ImageSR-2.0" />
-        <div id="modelFormNote" class="settings-note" role="status" aria-live="polite">Checking the current folder…</div>
-      </div>
-      <div class="settings-help">
-        <div class="settings-help-head">
-          <span>Download once with the Hugging Face CLI</span>
-          <button id="copyModelCmd" class="mini-btn" type="button">Copy command</button>
-        </div>
-        <code id="modelCommand">hf download kandinskylab/Kandinsky-ImageSR-2.0 --local-dir ~/Models/Kandinsky-ImageSR-2.0</code>
-        <a id="modelCardLink" href="https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0" target="_blank" rel="noreferrer">Open the model card ↗</a>
+    <div id="queueSummary" class="queue-summary" aria-live="polite"></div>
+    <div id="queueList" class="queue-list scroll"></div>
+    <div class="dialog-meta">
+      <div id="queueMeta" class="mono">One render runs at a time. Queued images can be skipped.</div>
+      <div class="dialog-actions">
+        <button id="queueDone" class="btn ghost" type="button">Close</button>
       </div>
     </div>
+  </dialog>
+
+  <dialog id="studioDialog" class="result-dialog studio-dialog">
+    <div class="dialog-head">
+      <div>
+        <div class="eyebrow">Preferences</div>
+        <h2>Studio settings</h2>
+      </div>
+      <button id="studioClose" class="icon-btn" type="button" aria-label="Close settings" title="Close">
+        <svg viewBox="0 0 16 16" fill="none"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.3"/></svg>
+      </button>
+    </div>
+    <div class="settings-body scroll">
+      <p class="settings-lead">Local by design. Full renders can be saved automatically; model weights are never bundled or downloaded by the app.</p>
+
+      <section class="settings-section">
+        <div class="settings-section-head">
+          <h3>Output</h3>
+          <span class="mono">full renders only</span>
+        </div>
+        <label class="settings-toggle" for="autoSave">
+          <input id="autoSave" type="checkbox" />
+          <span>
+            <strong>Save full renders automatically</strong>
+            <small>Previews and variations stay inside the studio; full renders are written to the folder below.</small>
+          </span>
+        </label>
+        <div class="settings-grid">
+          <div class="settings-field">
+            <label for="exportDir">Export folder</label>
+            <input id="exportDir" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="~/Pictures/scale me up" />
+          </div>
+          <div class="settings-field">
+            <label for="exportFormat">Format</label>
+            <select id="exportFormat" class="text-input">
+              <option value="jpeg">JPEG · compact</option>
+              <option value="png">PNG · lossless</option>
+            </select>
+          </div>
+        </div>
+        <div class="settings-field" id="qualityField">
+          <div class="settings-range-head">
+            <label for="exportQuality">JPEG quality</label>
+            <output id="exportQualityValue" class="mono">92</output>
+          </div>
+          <input id="exportQuality" class="quality-range" type="range" min="60" max="100" step="1" value="92" />
+        </div>
+        <div id="exportNote" class="settings-note" role="status" aria-live="polite">JPEG quality 92 keeps the result visually lossless for most work.</div>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-section-head">
+          <h3>Model folder</h3>
+          <button class="hint-btn" type="button" aria-label="About the model folder" data-hint="The app reads this folder in place. It never copies, bundles or downloads the weights. Choose the folder that contains model_index.json.">i</button>
+        </div>
+        <p class="settings-lead">Kandinsky’s weights are not bundled with this app and are never downloaded by it. Download the snapshot yourself, then point the studio at that folder.</p>
+        <div class="settings-field">
+          <label for="modelPathInput">Folder containing <code>model_index.json</code></label>
+          <input id="modelPathInput" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="~/Models/Kandinsky-ImageSR-2.0" />
+          <div id="modelFormNote" class="settings-note" role="status" aria-live="polite">Checking the current folder…</div>
+        </div>
+        <div class="settings-help">
+          <div class="settings-help-head">
+            <span>Download once with the Hugging Face CLI</span>
+            <button id="copyModelCmd" class="mini-btn" type="button">Copy command</button>
+          </div>
+          <code id="modelCommand">hf download kandinskylab/Kandinsky-ImageSR-2.0 --local-dir ~/Models/Kandinsky-ImageSR-2.0</code>
+          <a id="modelCardLink" href="https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0" target="_blank" rel="noreferrer">Open the model card ↗</a>
+        </div>
+      </section>
+    </div>
     <div class="settings-foot">
-      <button id="studioClear" class="mini-btn danger" type="button">Clear folder</button>
+      <button id="studioClear" class="mini-btn danger" type="button">Clear model folder</button>
       <div class="settings-foot-actions">
         <button id="studioCancel" class="btn ghost" type="button">Cancel</button>
-        <button id="studioSave" class="btn" type="button">Use folder</button>
+        <button id="studioSave" class="btn" type="button">Save settings</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="helpDialog" class="result-dialog help-dialog">
+    <div class="dialog-head">
+      <div>
+        <div class="eyebrow">Field guide</div>
+        <h2>Help</h2>
+      </div>
+      <button id="helpClose" class="icon-btn" type="button" aria-label="Close help" title="Close Help">
+        <svg viewBox="0 0 16 16" fill="none"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.3"/></svg>
+      </button>
+    </div>
+    <div class="help-body scroll">
+      <p class="help-lead">A local, deterministic studio. Nothing leaves this machine, and the model is read from the folder you choose.</p>
+
+      <section class="help-section">
+        <h3>From source to result</h3>
+        <ol class="help-steps">
+          <li><strong>Drop an image.</strong> PNG, JPEG and WebP are accepted. The source is copied into the project, never modified.</li>
+          <li><strong>Draw a region.</strong> Drag on the canvas to test one area, or leave the selection empty to work on the full frame.</li>
+          <li><strong>Preview region.</strong> Tune scale and creativity on a small crop first. A preview is fast to iterate and becomes a run in the filmstrip.</li>
+          <li><strong>Render.</strong> The full image is assembled from 1024 px tiles with blended overlaps. Render always covers the whole image, not the selection. The result is cached and reproducible.</li>
+          <li><strong>Watch the queue.</strong> Open <strong>Queue</strong> beside Runs to see each waiting or running image, its progress and stage. Skip any image that has not started yet; the current render always finishes first.</li>
+        </ol>
+      </section>
+
+      <section class="help-section">
+        <h3>Selection, preview, render</h3>
+        <p class="help-lead">A region is a working area for inspection, not a crop for the final render. <strong>Preview region</strong> renders only the selected pixels with the current settings; <strong>Render</strong> always applies those settings to the complete image. Clear the region when you no longer need a local preview. There is no “render selection” mode.</p>
+      </section>
+
+      <section class="help-section">
+        <h3>What the controls do</h3>
+        <dl class="help-grid">
+          <div><dt>Scale</dt><dd>×1 keeps the source size; ×2 and ×4 reconstruct new pixels. The hint beside the label shows the resulting size.</dd></div>
+          <div><dt>Creativity</dt><dd>0 stays faithful to the source; 8 invents more texture. There is no seed: the same input and value always produce the same pixels.</dd></div>
+          <div><dt>Creativity variations</dt><dd>Queues several previews that differ only in creativity, so you can compare them side by side in Runs.</dd></div>
+          <div><dt>Engine</dt><dd>Auto uses Kandinsky when the model folder and runtime are available, otherwise Lanczos. Kandinsky is never silently substituted.</dd></div>
+          <div><dt>Tile overlap</dt><dd>How much neighbouring 1024 px tiles share. More overlap blends seams more gently and takes more time.</dd></div>
+          <div><dt>Model folder</dt><dd>The downloaded Kandinsky snapshot. The app reads the weights in place and never copies or downloads them.</dd></div>
+          <div><dt>Auto-save</dt><dd>Full renders can be written to a folder as JPEG or PNG. Previews and variations are never auto-saved. The internal PNG cache stays separate.</dd></div>
+          <div><dt>Zoom</dt><dd>In the result dialog, + and − enlarge the comparison inside a scrollable viewport. Drag the image itself or the slider to move the split.</dd></div>
+          <div><dt>Runs</dt><dd>Previews and renders stored with their settings, timing and SHA-256 hash. Click any card to reopen the comparison.</dd></div>
+          <div><dt>Queue</dt><dd>Every preview, variation and render waits in one queue. The queue view shows each image's stage and progress; queued images can be skipped before they start.</dd></div>
+        </dl>
+      </section>
+
+      <section class="help-section">
+        <h3>Models</h3>
+        <p class="help-lead">This build supports one neural model, Kandinsky ImageSR 2.0, plus the built-in Lanczos resize. A second upscaler needs its own adapter, parameter rules and cache namespace, so the app does not pretend to offer a model picker. The model folder setting points at the Kandinsky snapshot only.</p>
+      </section>
+
+      <section class="help-section">
+        <h3>Keyboard</h3>
+        <div class="help-keys">
+          <span><kbd>F</kbd> fit image</span>
+          <span><kbd>1</kbd> actual pixels</span>
+          <span><kbd>P</kbd> preview region</span>
+          <span><kbd>⌘</kbd><kbd>↵</kbd> render</span>
+          <span><kbd>Space</kbd> drag to pan</span>
+          <span><kbd>?</kbd> open Help</span>
+          <span><kbd>Esc</kbd> close or clear</span>
+        </div>
+      </section>
+
+      <p class="help-note">The published 46 s / 3.5 min / 91 s timings are for data-centre CUDA. This Mac uses a compatibility path on MPS, so expect minutes, not seconds, for a large full render.</p>
+    </div>
+    <div class="settings-foot">
+      <button id="helpModelBtn" class="mini-btn" type="button">Studio settings…</button>
+      <div class="settings-foot-actions">
+        <button id="helpDone" class="btn" type="button">Close</button>
       </div>
     </div>
   </dialog>
 
   <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/*" hidden />
+  <div id="hintTooltip" class="hint-tooltip" role="tooltip" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script type="module" src="/app.js"></script>

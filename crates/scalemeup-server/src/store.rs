@@ -105,7 +105,6 @@ impl Store {
                 hash,
                 filename: filename.chars().take(240).collect(),
             },
-            layers: Vec::new(),
             results: Vec::new(),
         };
         self.save_project(&project)?;

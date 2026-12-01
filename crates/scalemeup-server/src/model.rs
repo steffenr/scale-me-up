@@ -17,31 +17,6 @@ pub struct Source {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Layer {
-    pub id: String,
-    pub name: String,
-    pub rect: Rect,
-    pub settings: Settings,
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    #[serde(default = "default_opacity")]
-    pub opacity: f32,
-    #[serde(default = "default_feather")]
-    pub feather: u32,
-    pub created_at: u64,
-}
-
-fn default_true() -> bool {
-    true
-}
-fn default_opacity() -> f32 {
-    1.0
-}
-fn default_feather() -> u32 {
-    24
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ResultRecord {
     pub id: String,
     pub kind: String,
@@ -56,7 +31,10 @@ pub struct ResultRecord {
     pub settings: Settings,
     pub rect: Option<Rect>,
     pub batch_id: Option<String>,
-    pub layers: usize,
+    #[serde(default)]
+    pub export_path: Option<String>,
+    #[serde(default)]
+    pub export_error: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -65,8 +43,6 @@ pub struct Project {
     pub name: String,
     pub created_at: u64,
     pub source: Source,
-    #[serde(default)]
-    pub layers: Vec<Layer>,
     #[serde(default)]
     pub results: Vec<ResultRecord>,
 }
@@ -85,6 +61,7 @@ pub enum JobStatus {
     Running,
     Done,
     Error,
+    Cancelled,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -95,7 +72,6 @@ pub struct Job {
     pub label: String,
     pub settings: Settings,
     pub rect: Option<Rect>,
-    pub include_layers: bool,
     pub batch_id: Option<String>,
     pub status: JobStatus,
     pub stage: String,
@@ -114,7 +90,6 @@ impl Job {
         label: String,
         settings: Settings,
         rect: Option<Rect>,
-        include_layers: bool,
         batch_id: Option<String>,
     ) -> Self {
         Self {
@@ -124,7 +99,6 @@ impl Job {
             label,
             settings,
             rect,
-            include_layers,
             batch_id,
             status: JobStatus::Queued,
             stage: "queued".into(),
@@ -144,8 +118,6 @@ pub struct CreateJobRequest {
     pub settings: Settings,
     #[serde(default)]
     pub rect: Option<Rect>,
-    #[serde(default = "default_true")]
-    pub include_layers: bool,
     #[serde(default)]
     pub label: Option<String>,
     #[serde(default)]
@@ -157,8 +129,6 @@ pub struct BatchRequest {
     pub settings: Vec<Settings>,
     #[serde(default)]
     pub rect: Option<Rect>,
-    #[serde(default = "default_true")]
-    pub include_layers: bool,
     #[serde(default)]
     pub label: Option<String>,
 }
@@ -167,37 +137,4 @@ pub struct BatchRequest {
 pub struct BatchResponse {
     pub batch_id: String,
     pub jobs: Vec<Job>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct CreateLayerRequest {
-    #[serde(default)]
-    pub name: Option<String>,
-    pub rect: Rect,
-    pub settings: Settings,
-    #[serde(default = "default_feather")]
-    pub feather: u32,
-    #[serde(default = "default_opacity")]
-    pub opacity: f32,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct UpdateLayerRequest {
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub rect: Option<Rect>,
-    #[serde(default)]
-    pub settings: Option<Settings>,
-    #[serde(default)]
-    pub enabled: Option<bool>,
-    #[serde(default)]
-    pub opacity: Option<f32>,
-    #[serde(default)]
-    pub feather: Option<u32>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct MoveLayerRequest {
-    pub direction: String,
 }

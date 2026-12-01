@@ -10,14 +10,6 @@ const MAX_OUTPUT_SIDE = 16384;
 const MAX_OUTPUT_PIXELS = 150000000;
 const DEFAULT_SETTINGS = { engine: 'auto', scale: 4, creativity: 4, tile_size: 1024, overlap: 0.25 };
 
-const ICONS = {
-  image: '<svg viewBox="0 0 16 16" fill="none"><rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1" stroke="currentColor" stroke-width="1.1"/><path d="m3.4 11 3-3.2 2.2 2.1 1.6-1.7 2.4 2.8" stroke="currentColor" stroke-width="1.1"/><circle cx="5.7" cy="6.1" r=".8" fill="currentColor"/></svg>',
-  eye: '<svg viewBox="0 0 16 16" fill="none"><path d="M1.8 8s2.3-4 6.2-4 6.2 4 6.2 4-2.3 4-6.2 4S1.8 8 1.8 8Z" stroke="currentColor" stroke-width="1.1"/><circle cx="8" cy="8" r="1.8" stroke="currentColor" stroke-width="1.1"/></svg>',
-  eyeOff: '<svg viewBox="0 0 16 16" fill="none"><path d="M2.2 2.2 13.8 13.8" stroke="currentColor" stroke-width="1.1"/><path d="M6.1 4.3A6.6 6.6 0 0 1 8 4c3.9 0 6.2 4 6.2 4a11 11 0 0 1-2.3 2.7M4 5.4C2.6 6.5 1.8 8 1.8 8s2.3 4 6.2 4c.8 0 1.5-.2 2.2-.5" stroke="currentColor" stroke-width="1.1"/></svg>',
-  up: '<svg viewBox="0 0 16 16" fill="none"><path d="m4.5 9.5 3.5-3.5 3.5 3.5" stroke="currentColor" stroke-width="1.2"/></svg>',
-  down: '<svg viewBox="0 0 16 16" fill="none"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" stroke="currentColor" stroke-width="1.2"/></svg>',
-  close: '<svg viewBox="0 0 16 16" fill="none"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.3"/></svg>'
-};
 
 const state = {
   health: null,
@@ -45,10 +37,10 @@ const state = {
   batchCreativity: new Set([0, 4, 8]),
   dialogResult: null,
   split: 50,
+  compareZoom: 1,
+  compareDrag: null,
+  modelFolder: '',
   toastTimer: null,
-  layerSaveTimer: null,
-  pendingLayerSave: null,
-  layerSavePromise: Promise.resolve(),
   raf: 0,
   activity: null,
   activityDisplay: 0,
@@ -59,6 +51,7 @@ const state = {
 };
 
 const els = {};
+let hintTarget = null;
 
 function defaults() {
   return { engine: 'auto', scale: 4, creativity: 4, tile_size: 1024, overlap: 0.25 };
@@ -94,19 +87,8 @@ function sameRect(a, b) {
     Math.abs(a.w - b.w) < 0.6 && Math.abs(a.h - b.h) < 0.6;
 }
 
-function currentLayer() {
-  if (!state.project || !state.selectedLayerId) return null;
-  return state.project.layers.find(function (layer) { return layer.id === state.selectedLayerId; }) || null;
-}
-
 function currentSettings() {
-  const layer = currentLayer();
-  return layer ? layer.settings : state.baseSettings;
-}
-
-function targetRect() {
-  const layer = currentLayer();
-  return layer ? layer.rect : state.selection;
+  return state.baseSettings;
 }
 
 function normalizeSettings(raw) {
@@ -201,13 +183,16 @@ function cacheEls() {
   els.projectDims = $('#projectDims');
   els.enginePill = $('#enginePill');
   els.engineLabel = $('#engineLabel');
+  els.settingsBtn = $('#settingsBtn');
+  els.helpBtn = $('#helpBtn');
+  els.helpDialog = $('#helpDialog');
+  els.helpClose = $('#helpClose');
+  els.helpDone = $('#helpDone');
+  els.helpModelBtn = $('#helpModelBtn');
   els.renderBtn = $('#renderBtn');
   els.newBtn = $('#newBtn');
   els.fileInput = $('#fileInput');
   els.emptyPick = $('#emptyPick');
-  els.layerList = $('#layerList');
-  els.addLayerBtn = $('#addLayerBtn');
-  els.addLayerBtn2 = $('#addLayerBtn2');
   els.runCount = $('#runCount');
   els.filmstrip = $('#filmstrip');
   els.queueBar = $('#queueBar');
@@ -224,21 +209,11 @@ function cacheEls() {
   els.inspectorBadge = $('#inspectorBadge');
   els.regionInfo = $('#regionInfo');
   els.regionOutput = $('#regionOutput');
-  els.useSelectionBtn = $('#useSelectionBtn');
   els.clearSelectionBtn = $('#clearSelectionBtn');
   els.scaleControl = $('#scaleControl');
   els.scaleHint = $('#scaleHint');
   els.creativity = $('#creativity');
   els.creativityValue = $('#creativityValue');
-  els.layerControls = $('#layerControls');
-  els.layerName = $('#layerName');
-  els.layerHint = $('#layerHint');
-  els.feather = $('#feather');
-  els.featherValue = $('#featherValue');
-  els.opacity = $('#opacity');
-  els.opacityValue = $('#opacityValue');
-  els.layerVisibleBtn = $('#layerVisibleBtn');
-  els.layerDeleteBtn = $('#layerDeleteBtn');
   els.engineSelect = $('#engineSelect');
   els.engineHint = $('#engineHint');
   els.overlapSelect = $('#overlapSelect');
@@ -253,6 +228,13 @@ function cacheEls() {
   els.studioDialog = $('#studioDialog');
   els.modelPathInput = $('#modelPathInput');
   els.modelFormNote = $('#modelFormNote');
+  els.autoSave = $('#autoSave');
+  els.exportDir = $('#exportDir');
+  els.exportFormat = $('#exportFormat');
+  els.exportQuality = $('#exportQuality');
+  els.exportQualityValue = $('#exportQualityValue');
+  els.qualityField = $('#qualityField');
+  els.exportNote = $('#exportNote');
   els.modelCommand = $('#modelCommand');
   els.modelCardLink = $('#modelCardLink');
   els.copyModelCmd = $('#copyModelCmd');
@@ -263,10 +245,8 @@ function cacheEls() {
   els.recentProjects = $('#recentProjects');
   els.recentList = $('#recentList');
   els.toast = $('#toast');
-  els.layersRail = $('#layersRail');
   els.setupRail = $('#setupRail');
   els.railScrim = $('#railScrim');
-  els.mobileLayersBtn = $('#mobileLayersBtn');
   els.mobileSetupBtn = $('#mobileSetupBtn');
   els.resultDialog = $('#resultDialog');
   els.dialogKicker = $('#dialogKicker');
@@ -274,11 +254,25 @@ function cacheEls() {
   els.dialogMeta = $('#dialogMeta');
   els.beforeImg = $('#beforeImg');
   els.afterImg = $('#afterImg');
+  els.compareViewport = $('#compareViewport');
   els.compare = $('#compare');
   els.compareDivider = $('#compareDivider');
   els.compareRange = $('#compareRange');
+  els.compareValue = $('#compareValue');
+  els.compareZoomIn = $('#compareZoomIn');
+  els.compareZoomOut = $('#compareZoomOut');
+  els.compareZoomReset = $('#compareZoomReset');
+  els.compareZoomValue = $('#compareZoomValue');
   els.downloadLink = $('#downloadLink');
   els.dialogClose = $('#dialogClose');
+  els.queueBtn = $('#queueBtn');
+  els.queueDialog = $('#queueDialog');
+  els.queueClose = $('#queueClose');
+  els.queueDone = $('#queueDone');
+  els.queueSummary = $('#queueSummary');
+  els.queueList = $('#queueList');
+  els.queueMeta = $('#queueMeta');
+  els.hintTooltip = $('#hintTooltip');
 }
 
 function bindEvents() {
@@ -289,8 +283,6 @@ function bindEvents() {
     if (file) uploadFile(file);
   });
 
-  els.addLayerBtn.addEventListener('click', addLayer);
-  els.addLayerBtn2.addEventListener('click', addLayer);
   els.previewBtn.addEventListener('click', previewRegion);
   els.batchBtn.addEventListener('click', runBatch);
   els.renderBtn.addEventListener('click', renderFull);
@@ -310,57 +302,8 @@ function bindEvents() {
     patchSettings({ overlap: Number(els.overlapSelect.value) });
   });
 
-  els.layerName.addEventListener('input', function () {
-    const layer = currentLayer();
-    if (!layer) return;
-    layer.name = els.layerName.value.slice(0, 80);
-    scheduleLayerSave();
-    renderLayers();
-  });
-  els.feather.addEventListener('input', function () {
-    const layer = currentLayer();
-    if (!layer) return;
-    layer.feather = Number(els.feather.value);
-    els.featherValue.textContent = String(layer.feather);
-    setRangeFill(els.feather);
-    scheduleLayerSave();
-  });
-  els.opacity.addEventListener('input', function () {
-    const layer = currentLayer();
-    if (!layer) return;
-    layer.opacity = clamp(Number(els.opacity.value) / 100, 0, 1);
-    els.opacityValue.textContent = Math.round(layer.opacity * 100) + '%';
-    setRangeFill(els.opacity);
-    scheduleLayerSave();
-  });
-  els.layerVisibleBtn.addEventListener('click', function () {
-    const layer = currentLayer();
-    if (layer) toggleLayer(layer.id);
-  });
-  els.layerDeleteBtn.addEventListener('click', deleteLayer);
-  els.useSelectionBtn.addEventListener('click', useSelectionForLayer);
   els.clearSelectionBtn.addEventListener('click', clearSelection);
 
-  els.layerList.addEventListener('click', function (event) {
-    const row = event.target.closest('[data-row]');
-    if (!row) return;
-    if (event.target.closest('[data-action="toggle"]')) {
-      const id = row.dataset.layerId;
-      if (id) toggleLayer(id);
-      return;
-    }
-    const move = event.target.closest('[data-move]');
-    if (move) {
-      const id = row.dataset.layerId;
-      if (id) moveLayer(id, move.dataset.move);
-      return;
-    }
-    if (row.dataset.base === '1') {
-      selectBase();
-    } else if (row.dataset.layerId) {
-      selectLayer(row.dataset.layerId);
-    }
-  });
 
   els.filmstrip.addEventListener('click', function (event) {
     const card = event.target.closest('[data-result]');
@@ -376,6 +319,18 @@ function bindEvents() {
 
   els.fitBtn.addEventListener('click', fitView);
   els.oneBtn.addEventListener('click', oneToOne);
+  els.settingsBtn.addEventListener('click', openStudioSettings);
+  els.helpBtn.addEventListener('click', openHelp);
+  els.helpClose.addEventListener('click', function () { els.helpDialog.close(); });
+  els.helpDone.addEventListener('click', function () { els.helpDialog.close(); });
+  els.helpModelBtn.addEventListener('click', function () {
+    els.helpDialog.close();
+    openStudioSettings();
+  });
+  els.helpDialog.addEventListener('click', function (event) {
+    if (event.target === els.helpDialog) els.helpDialog.close();
+  });
+  bindHints();
   els.enginePill.addEventListener('click', openStudioSettings);
   els.modelFolderBtn.addEventListener('click', openStudioSettings);
   els.engineNotice.addEventListener('click', function (event) {
@@ -383,13 +338,19 @@ function bindEvents() {
   });
   els.studioClose.addEventListener('click', function () { els.studioDialog.close(); });
   els.studioCancel.addEventListener('click', function () { els.studioDialog.close(); });
-  els.studioSave.addEventListener('click', function () { saveStudioFolder(els.modelPathInput.value); });
-  els.studioClear.addEventListener('click', function () { saveStudioFolder(''); });
+  els.studioSave.addEventListener('click', function () { saveStudioSettings(els.modelPathInput.value); });
+  els.studioClear.addEventListener('click', clearModelFolder);
   els.modelPathInput.addEventListener('keydown', function (event) {
     if (event.key === 'Enter') {
       event.preventDefault();
-      saveStudioFolder(els.modelPathInput.value);
+      saveStudioSettings(els.modelPathInput.value);
     }
+  });
+  els.autoSave.addEventListener('change', syncExportControls);
+  els.exportFormat.addEventListener('change', syncExportControls);
+  els.exportQuality.addEventListener('input', function () {
+    els.exportQualityValue.textContent = els.exportQuality.value;
+    setRangeFill(els.exportQuality);
   });
   els.copyModelCmd.addEventListener('click', async function () {
     const command = els.modelCommand.textContent || '';
@@ -403,10 +364,10 @@ function bindEvents() {
   });
   els.studioDialog.addEventListener('close', function () {
     els.modelFormNote.dataset.state = '';
+    refreshFilmstripSurface();
   });
 
-  els.mobileLayersBtn.addEventListener('click', function () { toggleRail('layers'); });
-  els.mobileSetupBtn.addEventListener('click', function () { toggleRail('setup'); });
+  els.mobileSetupBtn.addEventListener('click', function () { toggleSetupRail(); });
   els.railScrim.addEventListener('click', closeRails);
 
   els.canvas.addEventListener('pointerdown', onPointerDown);
@@ -467,9 +428,37 @@ function bindEvents() {
   });
 
   els.compareRange.addEventListener('input', function () { setSplit(Number(els.compareRange.value)); });
+  els.compare.addEventListener('pointerdown', startCompareDrag);
+  window.addEventListener('pointermove', moveCompareDrag);
+  window.addEventListener('pointerup', endCompareDrag);
+  window.addEventListener('pointercancel', endCompareDrag);
+  els.compareZoomIn.addEventListener('click', function () { setCompareZoom(state.compareZoom + 0.25); });
+  els.compareZoomOut.addEventListener('click', function () { setCompareZoom(state.compareZoom - 0.25); });
+  els.compareZoomReset.addEventListener('click', function () { setCompareZoom(1); });
+  els.compareViewport.addEventListener('wheel', function (event) {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    setCompareZoom(state.compareZoom + (event.deltaY < 0 ? 0.25 : -0.25));
+  }, { passive: false });
   els.dialogClose.addEventListener('click', function () { els.resultDialog.close(); });
   els.resultDialog.addEventListener('click', function (event) {
     if (event.target === els.resultDialog) els.resultDialog.close();
+  });
+  els.resultDialog.addEventListener('close', function () {
+    state.compareDrag = null;
+    els.compare.classList.remove('dragging');
+    refreshFilmstripSurface();
+  });
+  els.queueBtn.addEventListener('click', openQueue);
+  els.queueClose.addEventListener('click', function () { els.queueDialog.close(); });
+  els.queueDone.addEventListener('click', function () { els.queueDialog.close(); });
+  els.queueDialog.addEventListener('click', function (event) {
+    if (event.target === els.queueDialog) els.queueDialog.close();
+  });
+  els.queueDialog.addEventListener('close', refreshFilmstripSurface);
+  els.queueList.addEventListener('click', function (event) {
+    const button = event.target.closest('[data-skip-job]');
+    if (button) skipJob(button.dataset.skipJob, button);
   });
 
   if ('ResizeObserver' in window) {
@@ -481,6 +470,89 @@ function bindEvents() {
 function hasFiles(event) {
   if (!event.dataTransfer) return false;
   return Array.from(event.dataTransfer.types || []).indexOf('Files') >= 0;
+}
+
+/* --------------------------------------------------------------- guidance */
+
+function showHint(button) {
+  if (!button || !button.dataset.hint || !els.hintTooltip) return;
+  if (hintTarget && hintTarget !== button) hintTarget.removeAttribute('aria-describedby');
+  hintTarget = button;
+  const host = button.closest('dialog') || document.body;
+  if (els.hintTooltip.parentElement !== host) host.appendChild(els.hintTooltip);
+  els.hintTooltip.textContent = button.dataset.hint;
+  els.hintTooltip.hidden = false;
+  button.setAttribute('aria-describedby', 'hintTooltip');
+  placeHint();
+  requestAnimationFrame(function () {
+    if (hintTarget !== button) return;
+    placeHint();
+    els.hintTooltip.classList.add('visible');
+  });
+}
+
+function hideHint() {
+  if (hintTarget) hintTarget.removeAttribute('aria-describedby');
+  hintTarget = null;
+  if (!els.hintTooltip) return;
+  els.hintTooltip.classList.remove('visible');
+  els.hintTooltip.hidden = true;
+}
+
+function placeHint() {
+  if (!hintTarget || !els.hintTooltip || els.hintTooltip.hidden) return;
+  const rect = hintTarget.getBoundingClientRect();
+  const tip = els.hintTooltip;
+  const margin = 10;
+  const gap = 7;
+  tip.style.left = '0px';
+  tip.style.top = '0px';
+  const width = tip.offsetWidth;
+  const height = tip.offsetHeight;
+  let left = rect.left + rect.width / 2 - width / 2;
+  left = clamp(left, margin, Math.max(margin, window.innerWidth - width - margin));
+  let top = rect.top - height - gap;
+  if (hintTarget.closest('dialog')) top = rect.bottom + gap;
+  if (top < margin) top = rect.bottom + gap;
+  if (top + height > window.innerHeight - margin) top = Math.max(margin, rect.top - height - gap);
+  tip.style.left = Math.round(left) + 'px';
+  tip.style.top = Math.round(top) + 'px';
+}
+
+function bindHints() {
+  document.addEventListener('pointerover', function (event) {
+    const button = event.target.closest && event.target.closest('.hint-btn');
+    if (button && !button.contains(event.relatedTarget)) showHint(button);
+  });
+  document.addEventListener('pointerout', function (event) {
+    const button = event.target.closest && event.target.closest('.hint-btn');
+    if (!button || button.contains(event.relatedTarget)) return;
+    if (document.activeElement === button) return;
+    if (hintTarget === button) hideHint();
+  });
+  document.addEventListener('focusin', function (event) {
+    const button = event.target.closest && event.target.closest('.hint-btn');
+    if (button) showHint(button);
+  });
+  document.addEventListener('focusout', function (event) {
+    const button = event.target.closest && event.target.closest('.hint-btn');
+    if (button && hintTarget === button) hideHint();
+  });
+  document.addEventListener('click', function (event) {
+    const button = event.target.closest && event.target.closest('.hint-btn');
+    if (!button) {
+      hideHint();
+      return;
+    }
+    event.preventDefault();
+    showHint(button);
+  });
+  window.addEventListener('scroll', function () {
+    if (hintTarget) placeHint();
+  }, true);
+  window.addEventListener('resize', function () {
+    if (hintTarget) placeHint();
+  });
 }
 
 /* --------------------------------------------------------------- project */
@@ -503,7 +575,6 @@ async function loadProject(id) {
     const project = await api('/projects/' + encodeURIComponent(id));
     state.project = project;
     state.baseSettings = loadBaseSettings(project);
-    state.selectedLayerId = null;
     state.selection = null;
     state.preview = null;
     state.pendingPreviewJob = null;
@@ -511,10 +582,6 @@ async function loadProject(id) {
     state.jobs = [];
     state.jobsPrimed = false;
     state.notified = new Set();
-    if (state.layerSaveTimer) clearTimeout(state.layerSaveTimer);
-    state.layerSaveTimer = null;
-    state.pendingLayerSave = null;
-    state.layerSavePromise = Promise.resolve();
     state.notifiedBatches = new Set();
     state.results = (project.results || []).slice();
     closeRails();
@@ -743,11 +810,6 @@ function onPointerDown(event) {
     };
   } else {
     const start = clampPoint({ x: point.ix, y: point.iy });
-    if (state.selectedLayerId) {
-      state.selectedLayerId = null;
-      renderLayers();
-      renderInspector();
-    }
     state.selection = { x: start.x, y: start.y, w: 0, h: 0 };
     state.preview = null;
     state.drag = { mode: 'new', start: start, moved: false };
@@ -867,9 +929,26 @@ function onWheel(event) {
 }
 
 function onKeyDown(event) {
+  if (event.key === 'Escape') hideHint();
   const tag = event.target && event.target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (event.target && event.target.isContentEditable)) return;
+
+  if (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    if (!els.helpDialog.open && !els.studioDialog.open && !els.resultDialog.open && !els.queueDialog.open) {
+      event.preventDefault();
+      openHelp();
+    }
+    return;
+  }
   if (els.studioDialog.open) return;
+  if (els.queueDialog.open) {
+    if (event.key === 'Escape') els.queueDialog.close();
+    return;
+  }
+  if (els.helpDialog.open) {
+    if (event.key === 'Escape') els.helpDialog.close();
+    return;
+  }
 
   if (event.key === ' ' && !event.repeat) {
     state.space = true;
@@ -879,7 +958,7 @@ function onKeyDown(event) {
   }
   if (event.key === 'Escape') {
     if (els.resultDialog.open) els.resultDialog.close();
-    else if (els.layersRail.classList.contains('open') || els.setupRail.classList.contains('open')) closeRails();
+    else if (els.setupRail.classList.contains('open')) closeRails();
     else clearSelection();
     return;
   }
@@ -904,20 +983,16 @@ function isNarrow() {
 }
 
 function updateRailButtons() {
-  const layersOpen = els.layersRail.classList.contains('open');
   const setupOpen = els.setupRail.classList.contains('open');
-  els.mobileLayersBtn.classList.toggle('open', layersOpen);
   els.mobileSetupBtn.classList.toggle('open', setupOpen);
-  els.mobileLayersBtn.setAttribute('aria-expanded', String(layersOpen));
   els.mobileSetupBtn.setAttribute('aria-expanded', String(setupOpen));
 }
 
-function openRail(which) {
+function openRail() {
   if (!isNarrow()) return;
   closeRails();
-  const rail = which === 'layers' ? els.layersRail : els.setupRail;
-  rail.classList.add('open');
-  rail.inert = false;
+  els.setupRail.classList.add('open');
+  els.setupRail.inert = false;
   els.railScrim.hidden = false;
   document.body.classList.add('rail-open');
   updateRailButtons();
@@ -925,36 +1000,31 @@ function openRail(which) {
 }
 
 function closeRails() {
-  [els.layersRail, els.setupRail].forEach(function (rail) {
-    if (!rail) return;
-    rail.classList.remove('open');
-    rail.inert = isNarrow();
-  });
+  if (els.setupRail) {
+    els.setupRail.classList.remove('open');
+    els.setupRail.inert = isNarrow();
+  }
   if (els.railScrim) els.railScrim.hidden = true;
   document.body.classList.remove('rail-open');
   updateRailButtons();
 }
 
-function toggleRail(which) {
-  const rail = which === 'layers' ? els.layersRail : els.setupRail;
-  if (rail.classList.contains('open')) closeRails();
-  else openRail(which);
+function toggleSetupRail() {
+  if (els.setupRail.classList.contains('open')) closeRails();
+  else openRail();
 }
 
 function syncRailMode() {
-  if (!els.layersRail) return;
+  if (!els.setupRail) return;
   if (!isNarrow()) {
-    els.layersRail.classList.remove('open');
     els.setupRail.classList.remove('open');
-    els.layersRail.inert = false;
     els.setupRail.inert = false;
     els.railScrim.hidden = true;
     document.body.classList.remove('rail-open');
     updateRailButtons();
     return;
   }
-  if (!els.layersRail.classList.contains('open') && !els.setupRail.classList.contains('open')) {
-    els.layersRail.inert = true;
+  if (!els.setupRail.classList.contains('open')) {
     els.setupRail.inert = true;
     els.railScrim.hidden = true;
     updateRailButtons();
@@ -963,9 +1033,7 @@ function syncRailMode() {
 
 function clearSelection() {
   state.selection = null;
-  state.selectedLayerId = null;
   state.preview = null;
-  renderLayers();
   renderInspector();
   requestDraw();
   updateHud();
@@ -1229,7 +1297,6 @@ function draw() {
 
 function renderAll() {
   renderProjectHeader();
-  renderLayers();
   renderInspector();
   renderFilmstrip();
   renderEngine();
@@ -1246,44 +1313,16 @@ function renderProjectHeader() {
   document.title = project ? project.name + ' — scale me up' : 'scale me up — Kandinsky ImageSR studio';
 }
 
-function renderLayers() {
-  const project = state.project;
-  if (!project) {
-    els.layerList.innerHTML = '<div class="layer-empty">Drop an image to begin.<br>The source becomes the base layer.</div>';
-    els.addLayerBtn.disabled = true;
-    return;
-  }
-  let html = '';
-  const baseActive = !state.selectedLayerId;
-  html += '<div class="layer-row ' + (baseActive ? 'active' : '') + '" data-row="1" data-base="1">' +
-    '<span class="layer-swatch base">' + ICONS.image + '</span>' +
-    '<span class="layer-copy"><span class="layer-name">Base image</span>' +
-    '<span class="layer-sub">' + fmtInt(project.source.width) + ' × ' + fmtInt(project.source.height) + ' · source</span></span>' +
-    '</div>';
-
-  const layers = project.layers || [];
-  for (let i = layers.length - 1; i >= 0; i -= 1) {
-    const layer = layers[i];
-    const active = layer.id === state.selectedLayerId;
-    const hidden = !layer.enabled;
-    const isTop = i === layers.length - 1;
-    const isBottom = i === 0;
-    html += '<div class="layer-row ' + (active ? 'active ' : '') + (hidden ? 'is-hidden' : '') + '" data-row="1" data-layer-id="' + esc(layer.id) + '">' +
-      '<span class="layer-swatch">' + String(i + 1).padStart(2, '0') + '</span>' +
-      '<span class="layer-copy"><span class="layer-name">' + esc(layer.name) + '</span>' +
-      '<span class="layer-sub">' + layer.rect.w + '×' + layer.rect.h + ' · ×' + layer.settings.scale + ' · c' + layer.settings.creativity + '</span></span>' +
-      '<span class="layer-tools">' +
-        '<button class="icon-btn layer-eye" data-action="toggle" type="button" title="' + (layer.enabled ? 'Hide layer' : 'Show layer') + '">' + (layer.enabled ? ICONS.eye : ICONS.eyeOff) + '</button>' +
-        '<button class="icon-btn" data-move="up" type="button" title="Move up" ' + (isTop ? 'disabled' : '') + '>' + ICONS.up + '</button>' +
-        '<button class="icon-btn" data-move="down" type="button" title="Move down" ' + (isBottom ? 'disabled' : '') + '>' + ICONS.down + '</button>' +
-      '</span>' +
-    '</div>';
-  }
-  if (!layers.length) {
-    html += '<div class="layer-empty">No regions yet.<br>Draw a region, then “Add as layer”.</div>';
-  }
-  els.layerList.innerHTML = html;
-  els.addLayerBtn.disabled = !state.selection;
+function refreshFilmstripSurface() {
+  if (!els.filmstrip) return;
+  const html = els.filmstrip.innerHTML;
+  els.filmstrip.innerHTML = '';
+  void els.filmstrip.offsetHeight;
+  els.filmstrip.innerHTML = html;
+  requestAnimationFrame(function () {
+    renderFilmstrip();
+    requestDraw();
+  });
 }
 
 function renderFilmstrip() {
@@ -1311,18 +1350,140 @@ function renderFilmstrip() {
   els.filmstrip.innerHTML = html;
 }
 
+function openQueue() {
+  if (!els.queueDialog.open) els.queueDialog.showModal();
+  renderQueue(state.jobs);
+  if (state.project) refreshQueue();
+}
+
+async function refreshQueue() {
+  if (!state.project) {
+    renderQueue([]);
+    return;
+  }
+  try {
+    const jobs = await api('/projects/' + encodeURIComponent(state.project.id) + '/jobs?limit=200');
+    if (!state.project) return;
+    state.jobs = jobs;
+    renderQueue(jobs);
+    updateQueue(jobs);
+  } catch (error) {
+    /* The poll loop will try again; the last queue snapshot stays readable. */
+  }
+}
+
+function jobDimensions(job) {
+  if (job.result) return fmtInt(job.result.width) + ' × ' + fmtInt(job.result.height);
+  if (!state.project) return '';
+  const scale = job.settings.scale || 1;
+  const rect = job.rect || { w: state.project.source.width, h: state.project.source.height };
+  return fmtInt(rect.w * scale) + ' × ' + fmtInt(rect.h * scale);
+}
+
+function renderQueue(jobs) {
+  const all = Array.isArray(jobs) ? jobs : [];
+  const running = all.filter(function (job) { return job.status === 'running'; });
+  const queued = all.filter(function (job) { return job.status === 'queued'; })
+    .sort(function (a, b) { return a.created_at - b.created_at; });
+  const active = running.concat(queued);
+  const finished = all.filter(function (job) {
+    return job.status === 'done' || job.status === 'error' || job.status === 'cancelled';
+  }).slice(0, 8);
+
+  if (!state.project) {
+    els.queueSummary.innerHTML = '<div class="queue-summary-copy"><strong>No image open</strong><span>Open an image to queue previews or renders.</span></div>';
+    els.queueList.innerHTML = '<div class="queue-empty">Nothing queued. Drop an image to begin.</div>';
+    els.queueMeta.textContent = 'One render runs at a time. Queued images can be skipped.';
+    return;
+  }
+
+  const current = running[0] || null;
+  const focus = current || queued[0] || null;
+  const count = active.length;
+  let summaryTitle = 'Queue clear';
+  let summaryDetail = 'Finished images stay in Runs.';
+  let summaryProgress = 0;
+  if (current) {
+    summaryTitle = 'Rendering ' + current.label;
+    summaryDetail = count + (count === 1 ? ' image active' : ' images active') + ' · ' + Math.round((current.progress || 0) * 100) + '%';
+    summaryProgress = (current.progress || 0) * 100;
+  } else if (queued.length) {
+    summaryTitle = 'Waiting to start';
+    summaryDetail = queued.length + (queued.length === 1 ? ' image queued' : ' images queued');
+    summaryProgress = 0;
+  } else if (focus) {
+    summaryProgress = (focus.progress || 0) * 100;
+  }
+  els.queueSummary.innerHTML = '<div class="queue-summary-copy"><strong>' + esc(summaryTitle) + '</strong><span>' + esc(summaryDetail) + '</span></div>' +
+    '<div class="queue-summary-progress" aria-hidden="true"><i style="width:' + clamp(summaryProgress, 0, 100) + '%"></i></div>';
+
+  if (!active.length && !finished.length) {
+    els.queueList.innerHTML = '<div class="queue-empty">Nothing queued. Preview a region or render the full image.</div>';
+    els.queueMeta.textContent = 'One render runs at a time. Queued images can be skipped.';
+    return;
+  }
+
+  const rows = active.concat(finished);
+  let html = '';
+  for (let i = 0; i < rows.length; i += 1) {
+    const job = rows[i];
+    const pct = clamp(Number(job.progress) || 0, 0, 1) * 100;
+    const status = job.status;
+    const statusLabel = status === 'running' ? 'rendering' : status === 'cancelled' ? 'skipped' : status;
+    const kind = job.kind === 'render' ? 'render' : 'preview';
+    const meta = [jobDimensions(job), '×' + job.settings.scale, 'c' + job.settings.creativity];
+    if (status === 'running' && job.stage) meta.push(job.stage);
+    if (status === 'error' && job.error) meta.push(job.error);
+    const canSkip = status === 'queued';
+    const action = canSkip
+      ? '<button class="mini-btn" type="button" data-skip-job="' + esc(job.id) + '">Skip</button>'
+      : '<span class="queue-percent">' + Math.round(pct) + '%</span>';
+    const footLabel = status === 'queued' ? 'waiting' : status === 'running' ? 'in progress' : statusLabel;
+    html += '<div class="queue-row ' + (status === 'running' ? 'is-running' : '') + '">' +
+      '<div class="queue-row-head"><span class="queue-kind">' + kind + '</span>' +
+        '<span class="queue-label" title="' + esc(job.label) + '">' + esc(job.label) + '</span>' +
+        '<span class="queue-status ' + esc(status) + '">' + esc(statusLabel) + '</span></div>' +
+      '<div class="queue-row-meta" title="' + esc(meta.join(' · ')) + '">' + esc(meta.join(' · ')) + '</div>' +
+      '<div class="queue-row-progress" role="progressbar" aria-label="' + esc(job.label) + ' progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(pct) + '"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="queue-row-foot"><span class="queue-percent">' + esc(footLabel) + '</span>' + action + '</div>' +
+    '</div>';
+  }
+  els.queueList.innerHTML = html;
+  els.queueMeta.textContent = count
+    ? count + (count === 1 ? ' active image' : ' active images') + ' · one render at a time · queued images can be skipped.'
+    : 'Queue clear. Finished images stay available in Runs.';
+}
+
+async function skipJob(jobId, button) {
+  if (!state.project || !jobId) return;
+  const job = state.jobs.find(function (item) { return item.id === jobId; });
+  if (!job || job.status !== 'queued') return;
+  if (button) button.disabled = true;
+  try {
+    await api('/projects/' + encodeURIComponent(state.project.id) + '/jobs/' + encodeURIComponent(jobId) + '/cancel', { method: 'POST' });
+    state.notified.add(jobId);
+    if (state.pendingPreviewJob === jobId) state.pendingPreviewJob = null;
+    if (state.pendingRenderJob === jobId) state.pendingRenderJob = null;
+    toast(job.label + ': skipped.', 'ok');
+    await refreshQueue();
+    updateRenderButton();
+  } catch (error) {
+    if (button) button.disabled = false;
+    toast(error.message || 'Could not skip this image.', 'error');
+  }
+}
+
 function renderInspector() {
   const project = state.project;
-  const layer = currentLayer();
-  const settings = layer ? layer.settings : state.baseSettings;
-  const rect = layer ? layer.rect : state.selection;
+  const settings = state.baseSettings;
+  const rect = state.selection;
   const full = project ? { x: 0, y: 0, w: project.source.width, h: project.source.height } : null;
   const target = rect || full;
 
-  els.inspectorEyebrow.textContent = layer ? 'Layer settings' : 'Base settings';
-  els.inspectorTitle.textContent = layer ? layer.name : 'Base image';
-  els.inspectorBadge.textContent = layer ? (layer.enabled ? 'visible' : 'hidden') : (project ? '×' + settings.scale : '—');
-  els.inspectorBadge.classList.toggle('on', !!layer && layer.enabled);
+  els.inspectorEyebrow.textContent = 'Settings';
+  els.inspectorTitle.textContent = 'Full image';
+  els.inspectorBadge.textContent = project ? '×' + settings.scale : '—';
+  els.inspectorBadge.classList.toggle('on', !!project);
 
   if (!project) {
     els.regionInfo.textContent = 'no image';
@@ -1361,25 +1522,9 @@ function renderInspector() {
   const ready = !!project && !!rect;
   const previewing = !!state.pendingPreviewJob || !!activeJob('preview');
   els.previewBtn.disabled = !ready || previewing;
-  els.previewBtn.textContent = previewing ? 'Previewing…' : (layer ? 'Preview layer' : 'Preview region');
-  els.addLayerBtn2.disabled = !project || !state.selection;
-  els.addLayerBtn.disabled = !project || !state.selection;
+  els.previewBtn.textContent = previewing ? 'Previewing…' : 'Preview region';
   updateBatchUi();
-  els.useSelectionBtn.disabled = !layer || !state.selection || sameRect(layer.rect, state.selection);
   els.clearSelectionBtn.disabled = !state.selection;
-
-  els.layerControls.hidden = !layer;
-  if (layer) {
-    if (document.activeElement !== els.layerName) els.layerName.value = layer.name;
-    els.layerHint.textContent = layer.rect.w + ' × ' + layer.rect.h;
-    els.feather.value = String(layer.feather);
-    els.featherValue.textContent = String(layer.feather);
-    els.opacity.value = String(Math.round(layer.opacity * 100));
-    els.opacityValue.textContent = Math.round(layer.opacity * 100) + '%';
-    els.layerVisibleBtn.textContent = layer.enabled ? 'Hide' : 'Show';
-    setRangeFill(els.feather);
-    setRangeFill(els.opacity);
-  }
   updateEngineNotice(settings);
 }
 
@@ -1406,6 +1551,7 @@ function updateEngineNotice(settings) {
 function renderStudioSettings(data) {
   const engine = data.engine || {};
   const folder = data.model_dir || '';
+  state.modelFolder = folder;
   let message = '';
   let noteState = '';
   if (!folder) {
@@ -1430,12 +1576,50 @@ function renderStudioSettings(data) {
   els.studioClear.hidden = !folder;
   if (data.download_command) els.modelCommand.textContent = data.download_command;
   if (data.model_card) els.modelCardLink.href = data.model_card;
+  renderOutputSettings(data.export);
+}
+
+function renderOutputSettings(settings) {
+  const value = settings || {};
+  els.autoSave.checked = value.auto_save !== false;
+  els.exportDir.value = value.directory || '~/Pictures/scale me up';
+  els.exportFormat.value = value.format === 'png' ? 'png' : 'jpeg';
+  const quality = clamp(Number(value.jpeg_quality) || 92, 60, 100);
+  els.exportQuality.value = String(quality);
+  els.exportQualityValue.textContent = String(quality);
+  syncExportControls();
+}
+
+function syncExportControls() {
+  const enabled = els.autoSave.checked;
+  const png = els.exportFormat.value === 'png';
+  els.exportDir.disabled = !enabled;
+  els.exportFormat.disabled = !enabled;
+  els.exportQuality.disabled = !enabled || png;
+  els.qualityField.classList.toggle('is-disabled', !enabled || png);
+  setRangeFill(els.exportQuality);
+  els.exportNote.dataset.state = '';
+  if (!enabled) {
+    els.exportNote.textContent = 'Auto-save is off. Full renders stay in the internal run history and can be downloaded here.';
+  } else if (png) {
+    els.exportNote.textContent = 'PNG is lossless and larger. The internal run copy is always PNG.';
+  } else {
+    els.exportNote.textContent = 'JPEG quality ' + els.exportQuality.value + ' keeps the result visually lossless for most work.';
+  }
+}
+
+function openHelp() {
+  hideHint();
+  if (!els.helpDialog.open) els.helpDialog.showModal();
 }
 
 async function openStudioSettings() {
+  hideHint();
   if (!els.studioDialog.open) els.studioDialog.showModal();
   els.modelFormNote.dataset.state = '';
   els.modelFormNote.textContent = 'Checking the current folder…';
+  els.exportNote.dataset.state = '';
+  els.exportNote.textContent = 'Loading export preferences…';
   els.studioSave.disabled = true;
   els.studioClear.hidden = true;
   try {
@@ -1443,37 +1627,62 @@ async function openStudioSettings() {
     els.modelPathInput.value = data.model_dir || '';
     renderStudioSettings(data);
     els.studioSave.disabled = false;
-    els.modelPathInput.focus();
-    els.modelPathInput.setSelectionRange(0, 0);
-    els.modelPathInput.scrollLeft = 0;
+    els.autoSave.focus();
   } catch (error) {
     els.modelFormNote.dataset.state = 'error';
     els.modelFormNote.textContent = error.message;
+    els.exportNote.dataset.state = 'error';
+    els.exportNote.textContent = error.message;
   }
 }
 
-async function saveStudioFolder(value) {
+async function saveStudioSettings(value, confirmed) {
   if (els.studioSave.disabled) return;
   const folder = String(value || '').trim();
-  if (!folder && !confirm('Clear the model folder? Kandinsky will be unavailable until you choose it again.')) return;
+  if (!folder && state.modelFolder && !confirmed && !confirm('Clear the model folder? Kandinsky will be unavailable until you choose it again.')) return;
+  const exportSettings = {
+    auto_save: els.autoSave.checked,
+    directory: els.exportDir.value.trim(),
+    format: els.exportFormat.value,
+    jpeg_quality: Number(els.exportQuality.value)
+  };
+  if (exportSettings.auto_save && !exportSettings.directory) {
+    els.exportNote.dataset.state = 'error';
+    els.exportNote.textContent = 'Choose an export folder, or turn off auto-save.';
+    els.exportDir.focus();
+    return;
+  }
+  const payload = { export: exportSettings };
+  if (folder !== state.modelFolder) payload.model_dir = folder;
+  const modelDirty = Object.prototype.hasOwnProperty.call(payload, 'model_dir');
   els.studioSave.disabled = true;
   els.studioClear.disabled = true;
   els.modelFormNote.dataset.state = '';
-  els.modelFormNote.textContent = 'Checking the folder…';
+  els.modelFormNote.textContent = modelDirty ? 'Checking the folder…' : els.modelFormNote.textContent;
+  els.exportNote.dataset.state = '';
+  els.exportNote.textContent = 'Saving settings…';
   try {
-    const data = await api('/settings', jsonBody('PUT', { model_dir: folder }));
+    const data = await api('/settings', jsonBody('PUT', payload));
     els.modelPathInput.value = data.model_dir || '';
     renderStudioSettings(data);
-    els.studioDialog.close();
     await refreshHealth();
-    toast(folder ? 'Model folder saved.' : 'Model folder cleared.', 'ok');
+    toast('Settings saved.', 'ok');
+    els.studioDialog.close();
   } catch (error) {
-    els.modelFormNote.dataset.state = 'error';
-    els.modelFormNote.textContent = error.message;
+    const target = modelDirty ? els.modelFormNote : els.exportNote;
+    target.dataset.state = 'error';
+    target.textContent = error.message;
+    toast(error.message, 'error');
   } finally {
     els.studioSave.disabled = false;
     els.studioClear.disabled = false;
   }
+}
+
+async function clearModelFolder() {
+  if (!state.modelFolder) return;
+  if (!confirm('Clear the model folder? Kandinsky will be unavailable until you choose it again.')) return;
+  await saveStudioSettings('', true);
 }
 
 function renderEngine() {
@@ -1549,182 +1758,15 @@ function setRangeFill(input) {
 /* --------------------------------------------------------------- actions */
 
 function patchSettings(patch) {
-  const layer = currentLayer();
-  const settings = layer ? layer.settings : state.baseSettings;
-  Object.assign(settings, patch);
-  settings.tile_size = 1024;
-  if (layer) scheduleLayerSave();
-  else persistBaseSettings();
+  Object.assign(state.baseSettings, patch);
+  state.baseSettings.tile_size = 1024;
+  persistBaseSettings();
   renderInspector();
   updateHud();
   requestDraw();
   updateRenderButton();
 }
 
-function selectLayer(id) {
-  state.selectedLayerId = id;
-  const layer = currentLayer();
-  if (layer) state.selection = Object.assign({}, layer.rect);
-  state.preview = null;
-  renderLayers();
-  renderInspector();
-  updateHud();
-  requestDraw();
-  if (isNarrow()) openRail('setup');
-}
-
-function selectBase() {
-  state.selectedLayerId = null;
-  renderLayers();
-  renderInspector();
-  requestDraw();
-  if (isNarrow()) openRail('setup');
-}
-
-async function addLayer() {
-  if (!state.project) return;
-  if (!state.selection) {
-    toast('Draw a region first.', 'error');
-    return;
-  }
-  await flushLayerSave();
-  const settings = Object.assign({}, currentSettings());
-  settings.tile_size = 1024;
-  try {
-    const project = await api('/projects/' + state.project.id + '/layers', jsonBody('POST', {
-      name: 'Region ' + ((state.project.layers || []).length + 1),
-      rect: state.selection,
-      settings: settings,
-      feather: 24,
-      opacity: 1
-    }));
-    state.project = project;
-    const last = project.layers[project.layers.length - 1];
-    state.selectedLayerId = last ? last.id : null;
-    if (last) state.selection = Object.assign({}, last.rect);
-    state.preview = null;
-    renderAll();
-    if (isNarrow()) openRail('setup');
-    toast('Layer added. Tune it, then preview.', 'ok');
-  } catch (error) {
-    toast(error.message, 'error');
-  }
-}
-
-function toggleLayer(id) {
-  const layer = state.project && state.project.layers.find(function (item) { return item.id === id; });
-  if (!layer) return;
-  const next = !layer.enabled;
-  layer.enabled = next;
-  renderLayers();
-  renderInspector();
-  api('/projects/' + state.project.id + '/layers/' + id, jsonBody('PATCH', { enabled: next }))
-    .then(function (project) {
-      state.project = project;
-      renderLayers();
-      renderInspector();
-      requestDraw();
-    })
-    .catch(function (error) {
-      layer.enabled = !next;
-      renderLayers();
-      renderInspector();
-      toast(error.message, 'error');
-    });
-}
-
-async function moveLayer(id, direction) {
-  if (!state.project) return;
-  try {
-    const project = await api('/projects/' + state.project.id + '/layers/' + id + '/move', jsonBody('POST', { direction: direction }));
-    state.project = project;
-    renderLayers();
-    renderInspector();
-    requestDraw();
-  } catch (error) {
-    toast(error.message, 'error');
-  }
-}
-
-async function deleteLayer() {
-  const layer = currentLayer();
-  if (!layer) return;
-  if (!window.confirm('Delete layer “' + layer.name + '”?')) return;
-  await flushLayerSave();
-  try {
-    const project = await api('/projects/' + state.project.id + '/layers/' + layer.id, { method: 'DELETE' });
-    state.project = project;
-    state.selectedLayerId = null;
-    state.preview = null;
-    renderAll();
-    toast('Layer deleted.', 'ok');
-  } catch (error) {
-    toast(error.message, 'error');
-  }
-}
-
-async function useSelectionForLayer() {
-  const layer = currentLayer();
-  if (!layer || !state.selection) return;
-  layer.rect = Object.assign({}, state.selection);
-  scheduleLayerSave();
-  await flushLayerSave();
-  toast('Layer region updated.', 'ok');
-}
-
-function layerBody(layer) {
-  return {
-    name: layer.name,
-    rect: layer.rect,
-    settings: layer.settings,
-    enabled: layer.enabled,
-    opacity: layer.opacity,
-    feather: layer.feather
-  };
-}
-
-function scheduleLayerSave() {
-  const layer = currentLayer();
-  if (!layer || !state.project) return;
-  state.pendingLayerSave = {
-    projectId: state.project.id,
-    layerId: layer.id,
-    body: layerBody(layer)
-  };
-  if (state.layerSaveTimer) clearTimeout(state.layerSaveTimer);
-  state.layerSaveTimer = window.setTimeout(function () {
-    state.layerSaveTimer = null;
-    const pending = state.pendingLayerSave;
-    state.pendingLayerSave = null;
-    if (pending) state.layerSavePromise = saveLayerData(pending);
-  }, 350);
-}
-
-async function saveLayerData(pending) {
-  try {
-    const project = await api('/projects/' + pending.projectId + '/layers/' + pending.layerId, jsonBody('PATCH', pending.body));
-    if (!state.project || state.project.id !== pending.projectId) return;
-    state.project = project;
-    renderLayers();
-    renderInspector();
-    requestDraw();
-  } catch (error) {
-    toast('Could not save layer: ' + error.message, 'error');
-  }
-}
-
-async function flushLayerSave() {
-  if (state.layerSaveTimer) {
-    clearTimeout(state.layerSaveTimer);
-    state.layerSaveTimer = null;
-  }
-  if (state.pendingLayerSave) {
-    const pending = state.pendingLayerSave;
-    state.pendingLayerSave = null;
-    state.layerSavePromise = saveLayerData(pending);
-  }
-  await state.layerSavePromise;
-}
 
 /* ------------------------------------------------------------------ jobs */
 
@@ -1742,9 +1784,7 @@ function validateOutput(rect, scale) {
 
 async function previewRegion() {
   if (!state.project) return;
-  await flushLayerSave();
-  const layer = currentLayer();
-  const rect = layer ? Object.assign({}, layer.rect) : (state.selection ? Object.assign({}, state.selection) : null);
+  const rect = state.selection ? Object.assign({}, state.selection) : null;
   if (!rect) {
     toast('Draw a region first.', 'error');
     return;
@@ -1755,8 +1795,7 @@ async function previewRegion() {
     const job = await api('/projects/' + state.project.id + '/jobs', jsonBody('POST', {
       kind: 'preview',
       rect: rect,
-      settings: settings,
-      include_layers: true
+      settings: settings
     }));
     state.pendingPreviewJob = job.id;
     state.preview = null;
@@ -1774,7 +1813,6 @@ async function previewRegion() {
 
 async function renderFull() {
   if (!state.project || state.pendingRenderJob || activeJob('render')) return;
-  await flushLayerSave();
   const full = { x: 0, y: 0, w: state.project.source.width, h: state.project.source.height };
   const settings = Object.assign({}, state.baseSettings);
   if (!validateOutput(full, settings.scale)) return;
@@ -1782,8 +1820,7 @@ async function renderFull() {
     const job = await api('/projects/' + state.project.id + '/jobs', jsonBody('POST', {
       kind: 'render',
       rect: null,
-      settings: settings,
-      include_layers: true
+      settings: settings
     }));
     state.pendingRenderJob = job.id;
     closeRails();
@@ -1797,9 +1834,7 @@ async function renderFull() {
 
 async function runBatch() {
   if (!state.project) return;
-  await flushLayerSave();
-  const layer = currentLayer();
-  const rect = layer ? layer.rect : state.selection;
+  const rect = state.selection;
   if (!rect) {
     toast('Draw a region first — variations need a place to work.', 'error');
     return;
@@ -1820,7 +1855,6 @@ async function runBatch() {
     const response = await api('/projects/' + state.project.id + '/batches', jsonBody('POST', {
       rect: rect,
       settings: settings,
-      include_layers: true,
       label: 'Variations'
     }));
     state.preview = null;
@@ -1838,7 +1872,7 @@ async function pollJobs() {
   if (!state.project || state.polling) return;
   state.polling = true;
   try {
-    const jobs = await api('/projects/' + state.project.id + '/jobs?limit=60');
+    const jobs = await api('/projects/' + state.project.id + '/jobs?limit=200');
     if (!state.project) return;
     state.jobs = jobs;
     const firstPoll = !state.jobsPrimed;
@@ -1846,7 +1880,7 @@ async function pollJobs() {
 
     for (let i = 0; i < jobs.length; i += 1) {
       const job = jobs[i];
-      const terminal = job.status === 'done' || job.status === 'error';
+      const terminal = job.status === 'done' || job.status === 'error' || job.status === 'cancelled';
       if (!terminal) continue;
       if (!state.notified.has(job.id)) {
         const isPending = job.id === state.pendingPreviewJob || job.id === state.pendingRenderJob;
@@ -1877,7 +1911,14 @@ async function pollJobs() {
           if (state.pendingRenderJob === job.id) {
             state.pendingRenderJob = null;
             showResult(job.result);
-            toast('Render ready.', 'ok');
+            if (job.result.export_error) {
+              toast('Render ready, but auto-save failed: ' + job.result.export_error, 'error');
+            } else if (job.result.export_path) {
+              const savedName = job.result.export_path.split('/').pop();
+              toast('Render ready · saved ' + savedName, 'ok');
+            } else {
+              toast('Render ready.', 'ok');
+            }
           }
           if (job.batch_id && !state.notifiedBatches.has(job.batch_id)) {
             state.notifiedBatches.add(job.batch_id);
@@ -1887,6 +1928,10 @@ async function pollJobs() {
           if (state.pendingPreviewJob === job.id) state.pendingPreviewJob = null;
           if (state.pendingRenderJob === job.id) state.pendingRenderJob = null;
           toast(job.label + ': ' + (job.error || 'the job failed'), 'error');
+        } else if (job.status === 'cancelled') {
+          if (state.pendingPreviewJob === job.id) state.pendingPreviewJob = null;
+          if (state.pendingRenderJob === job.id) state.pendingRenderJob = null;
+          toast(job.label + ': skipped.', 'ok');
         }
       }
     }
@@ -1896,6 +1941,7 @@ async function pollJobs() {
       renderInspector();
     }
     updateQueue(jobs);
+    if (els.queueDialog.open) renderQueue(jobs);
     updateRenderButton();
   } catch (error) {
     /* polling should stay quiet; transient network errors recover */
@@ -1926,6 +1972,12 @@ function showPreview(result) {
 
 function updateQueue(jobs) {
   const active = jobs.filter(function (job) { return job.status === 'queued' || job.status === 'running'; });
+  if (els.queueBtn) {
+    els.queueBtn.textContent = active.length ? 'Queue ' + active.length : 'Queue';
+    els.queueBtn.setAttribute('aria-label', active.length
+      ? 'Open render queue, ' + active.length + ' active'
+      : 'Open render queue');
+  }
   if (!active.length) {
     const wasActive = !!state.activity;
     state.activity = null;
@@ -1976,11 +2028,17 @@ function showResult(result) {
     fmtDuration(result.elapsed_ms) + ' · ' + engine +
     (result.cached ? ' · cache hit' : '') +
     '<br>#' + esc(String(result.hash || '').slice(0, 12)) + ' · ' + settingsLabel(normalizeSettings(settings)) +
-    (result.rect ? ' · region ' + result.rect.x + ', ' + result.rect.y : ' · full image');
+    (result.rect ? ' · region ' + result.rect.x + ', ' + result.rect.y : ' · full image') +
+    (result.export_path ? '<br>saved · ' + esc(result.export_path) : '') +
+    (result.export_error ? '<br><span class="meta-error">auto-save failed · ' + esc(result.export_error) + '</span>' : '');
   els.afterImg.src = resultUrl(result, 'preview');
   els.beforeImg.src = makeBefore(result);
   els.downloadLink.href = resultUrl(result, 'full') + '?download=1';
+  state.compareZoom = 1;
+  els.compareZoomValue.textContent = '100%';
   sizeCompare();
+  els.compareViewport.scrollTop = 0;
+  els.compareViewport.scrollLeft = 0;
   setSplit(50);
   if (!els.resultDialog.open) els.resultDialog.showModal();
 }
@@ -1990,10 +2048,57 @@ function sizeCompare() {
   if (!result) return;
   const ratio = Math.max(0.2, Math.min(8, result.width / result.height));
   const targetHeight = Math.min(window.innerHeight * 0.64, 660);
-  const maxWidth = Math.min(window.innerWidth * 0.93, 1180);
+  const maxWidth = Math.min(window.innerWidth * (state.compareZoom > 1 ? 0.96 : 0.93), state.compareZoom > 1 ? 1480 : 1180);
   const width = Math.max(280, Math.min(maxWidth, targetHeight * ratio));
   els.resultDialog.style.width = Math.round(width) + 'px';
   els.compare.style.aspectRatio = String(ratio);
+  applyCompareZoom();
+}
+
+function applyCompareZoom() {
+  els.compare.style.width = Math.round(state.compareZoom * 100) + '%';
+  els.compareZoomValue.textContent = Math.round(state.compareZoom * 100) + '%';
+  els.compareZoomOut.disabled = state.compareZoom <= 0.5;
+  els.compareZoomIn.disabled = state.compareZoom >= 4;
+}
+
+function setCompareZoom(value) {
+  if (!state.dialogResult) return;
+  const next = clamp(Math.round(Number(value) * 4) / 4, 0.5, 4);
+  if (next === state.compareZoom) return;
+  state.compareZoom = next;
+  sizeCompare();
+  if (next === 1) {
+    els.compareViewport.scrollTo(0, 0);
+  }
+}
+
+function startCompareDrag(event) {
+  if (!state.dialogResult || event.button !== 0) return;
+  if (event.target.closest('button, input, a')) return;
+  event.preventDefault();
+  state.compareDrag = event.pointerId;
+  els.compare.classList.add('dragging');
+  updateCompareFromPointer(event);
+}
+
+function moveCompareDrag(event) {
+  if (state.compareDrag == null || event.pointerId !== state.compareDrag) return;
+  event.preventDefault();
+  updateCompareFromPointer(event);
+}
+
+function endCompareDrag(event) {
+  if (state.compareDrag == null) return;
+  if (event.pointerId !== state.compareDrag) return;
+  state.compareDrag = null;
+  els.compare.classList.remove('dragging');
+}
+
+function updateCompareFromPointer(event) {
+  const rect = els.compare.getBoundingClientRect();
+  if (!rect.width) return;
+  setSplit(((event.clientX - rect.left) / rect.width) * 100);
 }
 
 function makeBefore(result) {
@@ -2028,6 +2133,7 @@ function setSplit(value) {
   els.compareDivider.style.left = split + '%';
   els.compareRange.value = String(split);
   els.compareRange.style.setProperty('--fill', split + '%');
+  els.compareValue.textContent = Math.round(split) + '%';
 }
 
 /* ---------------------------------------------------------------- recent */
@@ -2049,7 +2155,7 @@ function renderRecent() {
 
 function updateBatchUi() {
   const count = state.batchCreativity.size;
-  const rect = targetRect();
+  const rect = state.selection;
   const settings = currentSettings();
   if (els.batchCount) els.batchCount.textContent = count + ' selected';
   if (els.batchMeta) {

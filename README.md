@@ -1,22 +1,29 @@
 # scale me up
 
 A local, deterministic image upscaler for artists. Drop an image in, drag a region,
-try settings on just that region, then render the whole picture. Projects, layers,
-jobs and results stay on your machine.
+try settings on just that region, then render the whole picture. Projects, jobs and
+results stay on your machine.
 
 The reconstruction engine is [Kandinsky ImageSR 2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0),
 wrapped in a small Rust server with a plain web UI. It runs in your browser or as a
 native desktop window. There is no ComfyUI graph, no node editor and no cloud round-trip.
 
+See [DESIGN.md](DESIGN.md) for the visual system and [AGENTS.md](AGENTS.md) for the
+engineering contract. The in-app **Help** covers the same artist workflow and limits.
+
 ## What is in the box
 
 - **Region-first workflow** — draw a rectangle, preview at ×1/×2/×4, compare before/after,
-  then commit the full image.
-- **Layers** — keep a region as its own layer with independent scale, creativity, feather,
-  opacity and visibility. Layers are composited into previews and final renders.
+  then commit the full image. The region is a preview tool: Render always uses the full
+  frame with the same settings.
 - **Creativity variations** — select several creativity levels for the same region and
   queue them with one click. Only creativity changes; compare the previews in Runs and
   keep the one that fits.
+- **Visible render queue** — every preview, variation and full render waits in one
+  single-thread queue. Open **Queue** beside Runs to see each image's stage and progress.
+  Images that have not started can be skipped; the current render always finishes first.
+- **Configurable output** — full renders can be auto-saved as JPEG or PNG, with a chosen
+  folder and JPEG quality. Previews stay internal. The setting lives in Studio settings.
 - **Deterministic by construction** — no random seed. Identical source, crop and settings
   produce the same PNG bytes. The SHA-256 hash is shown with every result.
 - **Content-addressed cache** — engine work is keyed by runtime, source hash, crop and
@@ -71,11 +78,11 @@ cargo tauri build --bundles app
 
 The desktop shell runs the existing axum server in-process on a free loopback port and
 opens a native window. There is no second server to start and no browser tab. On macOS the
-app keeps its projects, cache and model-folder setting in
+app keeps its projects, cache, model folder and export settings in
 `~/Library/Application Support/studio.scalemeup.studio/`; the browser server keeps them in
 `./data/` unless you pass `--data`. Both can be redirected with `SMU_DATA`.
 
-The **model folder is still chosen in the app** (Settings → Model folder) and is never
+The **model folder is still chosen in the app** (Studio settings → Model folder) and is never
 copied into the bundle. Python, PyTorch and the worker are **not bundled** in this thin
 build: it uses the same `SMU_PYTHON` / `SMU_WORKER` discovery as the browser server, which
 resolves to this checkout's `engine/.venv` and `engine/kandinsky_worker.py`. The `.app` is
@@ -92,7 +99,7 @@ cargo build --release
 # or: cargo run --release -- --open
 ```
 
-Then open **Settings → Model folder** in the studio and choose
+Then open **Studio settings → Model folder** in the studio and choose
 `~/Models/Kandinsky-ImageSR-2.0` (or wherever you downloaded it). The folder must contain
 `model_index.json`, `transformer/` and `vae/` with their `.safetensors` weights. Once saved,
 the app reads the weights in place and starts offline. The setting is stored in
@@ -125,14 +132,25 @@ SMU_ENGINE=classical ./target/release/scale-me-up
 | `SMU_PYTHON` | `engine/.venv/bin/python` | Python interpreter |
 | `SMU_WORKER` | `engine/kandinsky_worker.py` | Worker script |
 
-The model folder is a studio setting, not an environment variable. Edit it in the UI, or
-stop the app and edit `studio.json` in its data directory (it is read at startup):
+The model folder and output settings are studio settings, not environment variables.
+Edit them in **Studio settings**, or stop the app and edit `studio.json` in its data
+directory (it is read at startup):
 
 ```json
 {
-  "model_dir": "/Users/you/Models/Kandinsky-ImageSR-2.0"
+  "model_dir": "/Users/you/Models/Kandinsky-ImageSR-2.0",
+  "export": {
+    "auto_save": true,
+    "directory": "~/Pictures/scale me up",
+    "format": "jpeg",
+    "jpeg_quality": 92
+  }
 }
 ```
+
+`format` is `jpeg` or `png`; `jpeg_quality` is 1–100. Auto-save applies only to
+full renders, never previews or variations. The internal result stays a lossless PNG
+in the project; auto-save writes a separate JPEG or PNG copy to the export folder.
 
 ## Architecture
 
@@ -143,8 +161,8 @@ Tauri window ──► web/ (vanilla ES modules, canvas)
                  Rust axum server (in-process)
                         │
         ┌───────────────┴────────────────┐
-        │ projects · jobs · cache · layers│
-        │ content-addressed PNG cache     │
+        │ projects · jobs · queue · cache │
+        │ JPEG/PNG auto-save              │
         └───────────────┬────────────────┘
                         │ JSON-lines protocol
                         ▼
@@ -153,8 +171,8 @@ Tauri window ──► web/ (vanilla ES modules, canvas)
            persistent BF16 transformer
 ```
 
-- `crates/scalemeup-core` — geometry, masks, Lanczos resize, signed-origin compositing,
-  settings validation and the canonical cache key.
+- `crates/scalemeup-core` — geometry, cropping, Lanczos resize, settings validation and
+  the canonical cache key.
 - `crates/scalemeup-server` — axum API, project store, single-thread job queue, renderer,
   engine manager and the embedded UI.
 - `engine/kandinsky_worker.py` — keeps the model resident and runs one official forward
@@ -166,8 +184,16 @@ Tauri window ──► web/ (vanilla ES modules, canvas)
 
 Projects live in `<data>/projects/<id>/` (`project.json`, `source.png`, results and previews).
 Cache tiles live in `<data>/cache/`. A project references its source by hash, so moving the
-folder does not change results. `studio.json` in that data directory stores only the picked
-model folder.
+folder does not change results. `studio.json` in that data directory stores the picked
+model folder and the output/auto-save settings; it never contains model weights.
+
+## Model support
+
+This build wires exactly one neural model: **Kandinsky ImageSR 2.0**. The engine choice
+is `auto`, `kandinsky` or `classical` (Lanczos). There is deliberately no model
+selector that implies other neural upscalers work. A second model needs its own
+adapter, parameter constraints and cache namespace; until then the app stays honest
+about what it can run.
 
 ## Determinism and timing
 
@@ -186,8 +212,8 @@ preview while you iterate; the cache makes the final render repeatable.
 ## Development
 
 ```bash
-cargo test          # core geometry, settings, mask and compositing tests
-cargo check         # should be warning-free
+cargo test --workspace   # core geometry, settings, jobs and server tests
+cargo check --workspace  # should be warning-free
 node --check web/app.js
 
 # Desktop shell
