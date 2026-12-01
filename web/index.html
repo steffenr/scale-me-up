@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>scale me up — Kandinsky ImageSR studio</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <a class="brand" href="#" id="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <path d="M4 25 16 4l12 21" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M10 25 16 15l6 10" stroke="currentColor" stroke-width="1.4"/>
+        <circle cx="16" cy="8" r="1.6" fill="currentColor"/>
+      </svg>
+      <span class="brand-name">scale me up</span>
+    </a>
+    <div class="project-meta">
+      <span id="projectName">No image yet</span>
+      <span id="projectDims" class="muted"></span>
+    </div>
+    <div class="top-actions">
+      <button id="mobileLayersBtn" class="mobile-tab" type="button" aria-expanded="false" aria-controls="layersRail">Layers</button>
+      <button id="mobileSetupBtn" class="mobile-tab" type="button" aria-expanded="false" aria-controls="setupRail">Settings</button>
+      <button id="enginePill" class="engine-pill" type="button" title="Engine status">
+        <span class="engine-dot"></span>
+        <span id="engineLabel">checking engine</span>
+      </button>
+      <button id="newBtn" class="btn ghost" type="button">New image</button>
+      <button id="renderBtn" class="btn primary" type="button" disabled>
+        <span>Render</span>
+        <kbd>⌘↵</kbd>
+      </button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <aside class="panel left" id="layersRail">
+      <div class="panel-head">
+        <span class="eyebrow">Layers</span>
+        <button id="addLayerBtn" class="icon-btn" type="button" title="Add current region as a layer" disabled>
+          <svg viewBox="0 0 16 16" fill="none"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.3"/></svg>
+        </button>
+      </div>
+      <div id="layerList" class="layer-list scroll"></div>
+      <div class="left-foot">
+        <div class="foot-row">
+          <span class="eyebrow">Runs</span>
+          <span id="runCount" class="mono">0</span>
+        </div>
+        <div class="det">
+          <span class="det-dot"></span>
+          <span>no seed · same settings, same pixels</span>
+        </div>
+      </div>
+    </aside>
+
+    <section class="stage">
+      <div id="viewport" class="viewport">
+        <canvas id="canvas"></canvas>
+
+        <div class="stage-tools">
+          <button id="toolSelect" class="tool active" type="button" title="Draw a region (V)">
+            <svg viewBox="0 0 18 18" fill="none"><path d="M3 3h5M3 3v5M15 3h-5M15 3v5M3 15h5M3 15v-5M15 15h-5M15 15v-5" stroke="currentColor" stroke-width="1.2"/></svg>
+            <span>Region</span>
+          </button>
+          <span class="tool-sep"></span>
+          <button id="fitBtn" class="tool" type="button" title="Fit image (F)">Fit</button>
+          <button id="oneBtn" class="tool" type="button" title="Actual pixels (1)">1:1</button>
+          <span id="zoomReadout" class="zoom-readout mono">—</span>
+        </div>
+
+        <div id="empty" class="empty">
+          <div class="empty-inner">
+            <div class="empty-kicker">Kandinsky ImageSR 2.0 · local</div>
+            <h1>Bring an image.<br /><em>Keep the detail.</em></h1>
+            <p>Drop a PNG, JPEG or WebP here. Draw a region, try settings on it, then render the patchwork.</p>
+            <div class="empty-actions">
+              <button id="emptyPick" class="btn primary" type="button">Choose an image</button>
+              <span class="muted mono">or drop it anywhere</span>
+            </div>
+            <div id="recentProjects" class="recent" hidden>
+              <span class="eyebrow">Recent</span>
+              <div id="recentList" class="recent-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="dropOverlay" class="drop-overlay">
+          <div class="drop-card">
+            <svg viewBox="0 0 32 32" fill="none"><path d="M16 22V6m0 0-6 6m6-6 6 6M6 22v3a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3" stroke="currentColor" stroke-width="1.4"/></svg>
+            <span>Drop to open in the studio</span>
+          </div>
+        </div>
+
+        <div id="busy" class="busy" hidden>
+          <span class="spinner"></span>
+          <span id="busyLabel">Opening image…</span>
+        </div>
+
+        <div class="stage-hud">
+          <span id="hudImage" class="mono"></span>
+          <span id="hudSelection" class="mono"></span>
+        </div>
+      </div>
+
+      <div id="queueBar" class="queue-bar" hidden>
+        <div class="queue-left">
+          <span class="spinner small"></span>
+          <span id="queueStage">queued</span>
+        </div>
+        <div class="queue-track"><i id="queueProgress"></i></div>
+        <div id="queueCount" class="mono muted"></div>
+      </div>
+
+      <div class="filmstrip">
+        <div class="strip-head">
+          <span class="eyebrow">Runs</span>
+          <span class="strip-hint">previews &amp; renders · click to compare</span>
+        </div>
+        <div id="filmstrip" class="strip-track scroll"></div>
+      </div>
+    </section>
+
+    <aside class="panel right" id="setupRail">
+      <div id="inspector" class="inspector">
+        <div class="inspector-head">
+          <div>
+            <div class="eyebrow" id="inspectorEyebrow">Settings</div>
+            <h2 id="inspectorTitle">Base image</h2>
+          </div>
+          <span id="inspectorBadge" class="badge">—</span>
+        </div>
+
+        <div id="regionCard" class="region-card">
+          <div class="region-line">
+            <span class="region-label">Region</span>
+            <span id="regionInfo" class="mono">none</span>
+          </div>
+          <div class="region-sub" id="regionOutput">Draw a region to preview locally.</div>
+          <div class="region-actions">
+            <button id="useSelectionBtn" class="mini-btn" type="button" disabled>Use selection</button>
+            <button id="clearSelectionBtn" class="mini-btn" type="button" disabled>Clear</button>
+          </div>
+        </div>
+
+        <div class="control">
+          <div class="control-head"><label>Scale</label><span class="muted mono" id="scaleHint"></span></div>
+          <div id="scaleControl" class="segmented" role="group" aria-label="Scale">
+            <button type="button" data-scale="1">×1 <span>native</span></button>
+            <button type="button" data-scale="2">×2 <span>2 048</span></button>
+            <button type="button" data-scale="4">×4 <span>4 096</span></button>
+          </div>
+        </div>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="creativity">Creativity</label>
+            <output id="creativityValue" class="mono">4</output>
+          </div>
+          <input id="creativity" type="range" min="0" max="8" step="1" value="4" />
+          <div class="scale-marks"><span>faithful</span><span>balanced</span><span>creative</span></div>
+        </div>
+
+        <div id="layerControls" class="layer-controls" hidden>
+          <div class="control">
+            <div class="control-head"><label for="layerName">Layer</label><span id="layerHint" class="muted mono"></span></div>
+            <input id="layerName" class="text-input" type="text" maxlength="80" spellcheck="false" />
+          </div>
+          <div class="control two-up">
+            <div>
+              <div class="control-head"><label for="feather">Feather</label><output id="featherValue" class="mono">24</output></div>
+              <input id="feather" type="range" min="0" max="128" step="1" value="24" />
+            </div>
+            <div>
+              <div class="control-head"><label for="opacity">Opacity</label><output id="opacityValue" class="mono">100%</output></div>
+              <input id="opacity" type="range" min="0" max="100" step="1" value="100" />
+            </div>
+          </div>
+          <div class="layer-actions">
+            <button id="layerVisibleBtn" class="mini-btn" type="button">Hide</button>
+            <button id="layerDeleteBtn" class="mini-btn danger" type="button">Delete layer</button>
+          </div>
+        </div>
+
+        <details class="advanced">
+          <summary>Advanced</summary>
+          <div class="control">
+            <div class="control-head"><label for="engineSelect">Engine</label><span class="muted mono" id="engineHint"></span></div>
+            <select id="engineSelect" class="select">
+              <option value="auto">Auto — Kandinsky, else Lanczos</option>
+              <option value="kandinsky">Kandinsky ImageSR 2.0</option>
+              <option value="classical">Lanczos fallback</option>
+            </select>
+            <button id="modelFolderBtn" class="mini-btn model-folder-btn" type="button">Model folder…</button>
+            <div id="modelFolderHint" class="model-folder-hint mono">not selected</div>
+          </div>
+          <div class="control">
+            <div class="control-head"><label for="overlapSelect">Tile overlap</label><span class="muted mono">1024 px tiles</span></div>
+            <select id="overlapSelect" class="select">
+              <option value="0">0%</option>
+              <option value="0.125">12.5%</option>
+              <option value="0.25">25% (default)</option>
+              <option value="0.375">37.5%</option>
+              <option value="0.5">50%</option>
+            </select>
+          </div>
+          <p class="tiny">The baked release has a fixed 26-timestep visual modulation. There is no seed and no sampler to tune — only the image, the region, scale and calibrated creativity.</p>
+        </details>
+
+        <div class="inspector-actions">
+          <button id="previewBtn" class="btn wide" type="button" disabled>Preview region</button>
+          <button id="addLayerBtn2" class="btn ghost wide" type="button" disabled>Add as layer</button>
+        </div>
+
+        <div class="batch">
+          <div class="control-head"><span class="eyebrow">Sweep</span><span class="muted">one click, several settings</span></div>
+          <div id="batchChips" class="chips"></div>
+          <button id="batchBtn" class="btn ghost wide" type="button" disabled>Run batch</button>
+        </div>
+
+        <div id="engineNotice" class="notice" hidden></div>
+
+        <div class="determinism">
+          <span class="det-dot"></span>
+          <div>
+            <strong>Reproducible by construction.</strong>
+            <span>Same source, region, settings and engine produce identical pixels. Cache hits are genuine matches, not approximations.</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="railScrim" class="rail-scrim" hidden></div>
+
+  <dialog id="resultDialog" class="result-dialog">
+    <div class="dialog-head">
+      <div>
+        <div class="eyebrow" id="dialogKicker">Result</div>
+        <h2 id="dialogTitle">Render</h2>
+      </div>
+      <button id="dialogClose" class="icon-btn" type="button" title="Close">
+        <svg viewBox="0 0 16 16" fill="none"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.3"/></svg>
+      </button>
+    </div>
+    <div class="compare" id="compare">
+      <img id="beforeImg" class="compare-img before" alt="Before" />
+      <img id="afterImg" class="compare-img after" alt="After" />
+      <div class="compare-divider" id="compareDivider"></div>
+      <span class="compare-tag before-tag">source</span>
+      <span class="compare-tag after-tag">reconstructed</span>
+      <input id="compareRange" class="compare-range" type="range" min="0" max="100" value="50" aria-label="Compare before and after" />
+    </div>
+    <div class="dialog-meta">
+      <div id="dialogMeta" class="mono"></div>
+      <div class="dialog-actions">
+        <a id="downloadLink" class="btn ghost" href="#" download>Download PNG</a>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="studioDialog" class="result-dialog studio-dialog">
+    <div class="dialog-head">
+      <div>
+        <div class="eyebrow">Studio settings</div>
+        <h2>Model folder</h2>
+      </div>
+      <button id="studioClose" class="icon-btn" type="button" title="Close">
+        <svg viewBox="0 0 16 16" fill="none"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.3"/></svg>
+      </button>
+    </div>
+    <div class="settings-body">
+      <p class="settings-lead">Kandinsky’s weights are not bundled with this app and are never downloaded by it. Download the snapshot yourself, then point the studio at that folder.</p>
+      <div class="settings-field">
+        <label for="modelPathInput">Folder containing <code>model_index.json</code></label>
+        <input id="modelPathInput" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="~/Models/Kandinsky-ImageSR-2.0" />
+        <div id="modelFormNote" class="settings-note" role="status" aria-live="polite">Checking the current folder…</div>
+      </div>
+      <div class="settings-help">
+        <div class="settings-help-head">
+          <span>Download once with the Hugging Face CLI</span>
+          <button id="copyModelCmd" class="mini-btn" type="button">Copy command</button>
+        </div>
+        <code id="modelCommand">hf download kandinskylab/Kandinsky-ImageSR-2.0 --local-dir ~/Models/Kandinsky-ImageSR-2.0</code>
+        <a id="modelCardLink" href="https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0" target="_blank" rel="noreferrer">Open the model card ↗</a>
+      </div>
+    </div>
+    <div class="settings-foot">
+      <button id="studioClear" class="mini-btn danger" type="button">Clear folder</button>
+      <div class="settings-foot-actions">
+        <button id="studioCancel" class="btn ghost" type="button">Cancel</button>
+        <button id="studioSave" class="btn" type="button">Use folder</button>
+      </div>
+    </div>
+  </dialog>
+
+  <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/*" hidden />
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
