@@ -102,7 +102,8 @@ cargo build --release
 Then open **Studio settings → Model folder** in the studio and choose
 `~/Models/Kandinsky-ImageSR-2.0` (or wherever you downloaded it). The folder must contain
 `model_index.json`, `transformer/` and `vae/` with their `.safetensors` weights. Once saved,
-the app reads the weights in place and starts offline. The setting is stored in
+**Open folder** reveals it in your file manager, and the app reads the weights in place and
+starts offline. The setting is stored in
 `studio.json` inside the data directory (`data/` for the browser server, the app-data
 directory for the desktop app); no weights are copied into the app or the data directory.
 

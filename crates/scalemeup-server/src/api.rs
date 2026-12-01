@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::process::Command;
 
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
@@ -22,6 +23,7 @@ pub fn router() -> Router<SharedState> {
     Router::new()
         .route("/health", get(health))
         .route("/settings", get(get_settings).put(update_settings))
+        .route("/settings/model-folder/open", post(open_model_folder))
         .route("/projects", get(list_projects).post(create_project))
         .route("/projects/{id}", get(get_project).delete(delete_project))
         .route("/projects/{id}/source", get(source_image))
@@ -177,6 +179,49 @@ async fn update_settings(
         state.engines.probe_async();
     }
     Ok(Json(settings_payload(&state)))
+}
+
+async fn open_model_folder(State(state): State<SharedState>) -> ApiResult<StatusCode> {
+    let Some(folder) = state.engines.model_dir() else {
+        return Err(ApiError::bad("no model folder is configured"));
+    };
+    let path = PathBuf::from(folder);
+    if !path.is_dir() {
+        return Err(ApiError::not_found(
+            "the configured model folder no longer exists",
+        ));
+    }
+    let shown = path.clone();
+    tokio::task::spawn_blocking(move || open_in_file_manager(&path))
+        .await
+        .map_err(ApiError::internal)?
+        .map_err(|error| {
+            ApiError::internal(format!("could not open {}: {error}", shown.display()))
+        })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn open_in_file_manager(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("explorer").arg(path).spawn().map(|_| ())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let program = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        let status = Command::new(program).arg(path).status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(format!(
+                "{program} exited with {status}"
+            )))
+        }
+    }
 }
 
 async fn list_projects(State(state): State<SharedState>) -> ApiResult<Json<Vec<Project>>> {

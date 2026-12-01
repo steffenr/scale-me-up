@@ -326,7 +326,10 @@
       <section class="settings-section">
         <div class="settings-section-head">
           <h3>Model folder</h3>
-          <button class="hint-btn" type="button" aria-label="About the model folder" data-hint="The app reads this folder in place. It never copies, bundles or downloads the weights. Choose the folder that contains model_index.json.">i</button>
+          <div class="settings-head-actions">
+            <button id="revealModelFolder" class="settings-link" type="button" hidden title="Open the saved model folder in your file manager">Open folder ↗</button>
+            <button class="hint-btn" type="button" aria-label="About the model folder" data-hint="The app reads this folder in place. It never copies, bundles or downloads the weights. Choose the folder that contains model_index.json.">i</button>
+          </div>
         </div>
         <p class="settings-lead">Kandinsky’s weights are not bundled with this app and are never downloaded by it. Download the snapshot yourself, then point the studio at that folder.</p>
         <div class="settings-field">

@@ -228,6 +228,7 @@ function cacheEls() {
   els.studioDialog = $('#studioDialog');
   els.modelPathInput = $('#modelPathInput');
   els.modelFormNote = $('#modelFormNote');
+  els.revealModelFolder = $('#revealModelFolder');
   els.autoSave = $('#autoSave');
   els.exportDir = $('#exportDir');
   els.exportFormat = $('#exportFormat');
@@ -340,6 +341,7 @@ function bindEvents() {
   els.studioCancel.addEventListener('click', function () { els.studioDialog.close(); });
   els.studioSave.addEventListener('click', function () { saveStudioSettings(els.modelPathInput.value); });
   els.studioClear.addEventListener('click', clearModelFolder);
+  els.revealModelFolder.addEventListener('click', revealModelFolder);
   els.modelPathInput.addEventListener('keydown', function (event) {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -1552,6 +1554,7 @@ function renderStudioSettings(data) {
   const engine = data.engine || {};
   const folder = data.model_dir || '';
   state.modelFolder = folder;
+  els.revealModelFolder.hidden = !folder;
   let message = '';
   let noteState = '';
   if (!folder) {
@@ -1622,6 +1625,8 @@ async function openStudioSettings() {
   els.exportNote.textContent = 'Loading export preferences…';
   els.studioSave.disabled = true;
   els.studioClear.hidden = true;
+  els.revealModelFolder.hidden = true;
+  els.revealModelFolder.disabled = false;
   try {
     const data = await api('/settings');
     els.modelPathInput.value = data.model_dir || '';
@@ -1683,6 +1688,19 @@ async function clearModelFolder() {
   if (!state.modelFolder) return;
   if (!confirm('Clear the model folder? Kandinsky will be unavailable until you choose it again.')) return;
   await saveStudioSettings('', true);
+}
+
+async function revealModelFolder() {
+  if (!state.modelFolder || els.revealModelFolder.disabled) return;
+  els.revealModelFolder.disabled = true;
+  try {
+    await api('/settings/model-folder/open', { method: 'POST' });
+  } catch (error) {
+    els.modelFormNote.dataset.state = 'error';
+    els.modelFormNote.textContent = error.message;
+  } finally {
+    els.revealModelFolder.disabled = false;
+  }
 }
 
 function renderEngine() {
